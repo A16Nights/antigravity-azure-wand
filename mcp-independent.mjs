@@ -214,7 +214,11 @@ async function handleToolCall(args = {}) {
     }
     return { content };
   } else if (action === "wait_for") {
+    const hasHwnd = Number.isFinite(Number(args.hwnd)) && Number(args.hwnd) > 0;
     const waitTitle = String(args.waitTitle || "").trim().toLowerCase();
+    if (!hasHwnd && !waitTitle) {
+      return { content: [{ type: "text", text: JSON.stringify({ ok: false, reason: "wait_for 至少需要提供 hwnd 或 waitTitle 之一" }) }] };
+    }
     const waitGone = Boolean(args.waitGone);
     const timeoutMs = Math.max(500, Math.min(30000, Number(args.timeoutMs) || 8000));
     const deadline = Date.now() + timeoutMs;
@@ -223,7 +227,7 @@ async function handleToolCall(args = {}) {
       const wres = await inst.request("windows", {});
       const list = Array.isArray(wres?.windows) ? wres.windows : [];
       const found = list.find((w) => {
-        if (args.hwnd && Number(w.hwnd) === Number(args.hwnd)) return true;
+        if (hasHwnd && Number(w.hwnd) === Number(args.hwnd)) return true;
         if (waitTitle && String(w.title || "").toLowerCase().includes(waitTitle)) return true;
         return false;
       });
