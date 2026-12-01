@@ -14,6 +14,7 @@ import { BrowserLane } from './browser.mjs';
 import { isBrowserCall,isQuietCall,NEW_TAB,USER_CONNECT,ELEMENT_ID,BACKGROUND_FIRST,INTERRUPTIBLE_ACTIONS,INPUT_ACTIONS,toolAnnotations } from './catalog.mjs';
 import { assertOperation, collectApprovalRequirements, consumeGrant } from './policy.mjs';
 import { budgetOcr, budgetTree, bytesOf, observationFileResult, spill, summarizeTree, TreeDeltas } from './observation-budget.mjs';
+import { buildSomIndex } from './som.mjs';
 const usedApprovalGrants = new Map();
 const SESSION_INPUT_MARKER = '0x' + (((randomBytes(4).readUInt32BE(0) & 0x7fffffff) || 0x44534857) >>> 0).toString(16);
 process.env.WCU_INPUT_MARKER ||= SESSION_INPUT_MARKER;
@@ -197,7 +198,8 @@ const tools = [
           description: "Downscale the screenshot so its width is at most this many pixels (0 = native resolution). The response then carries imageScale + origin so image pixels can be mapped back to screen coordinates."
         },
         maxDepth: { type: "integer", minimum: 0, maximum: 12, default: 5, description: maxDepthDescription },
-        maxNodes: { type: "integer", minimum: 1, maximum: 2000, default: 250 }
+        maxNodes: { type: "integer", minimum: 1, maximum: 2000, default: 250 },
+        includeSom: { type: "boolean", default: false, description: "When true, attach a zero-model Set-of-Marks (SoM) numbered element index with center coordinates." }
       }
     }
   },
@@ -1340,6 +1342,9 @@ async function callTool(name, args, request) {
     }
     case "windows_computer_use_snapshot": {
       const result = await shapeTree(await observeBackend("snapshot", backendTreeArgs(args), request), args);
+      if (args.includeSom && result && typeof result === "object") {
+        result.som = buildSomIndex(result.tree || result.elements || result.nodes || []);
+      }
       return imageResult(result, args.includeScreenshot ?? true);
     }
     case "windows_computer_use_accessibility_tree":

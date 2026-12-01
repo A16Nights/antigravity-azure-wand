@@ -58,7 +58,7 @@ const TOOL_DEF = {
     properties: {
       action: {
         type: "string",
-        enum: ["status", "windows", "capture", "click", "type", "key", "scroll", "drag", "move", "pause", "resume", "overlay"],
+        enum: ["status", "windows", "capture", "click", "type", "key", "scroll", "drag", "move", "pause", "resume", "overlay", "wait_for"],
         description: "要执行的独立输入动作"
       },
       hwnd: { type: "integer", description: "目标顶层窗口句柄（click/type/key/scroll/drag 必填，先通过 windows 获取）" },
@@ -85,7 +85,10 @@ const TOOL_DEF = {
       rect: {
         type: "object",
         properties: { x: { type: "number" }, y: { type: "number" }, w: { type: "number" }, h: { type: "number" } }
-      }
+      },
+      waitTitle: { type: "string", description: "action:'wait_for' 时等待出现的窗口标题子串" },
+      waitGone: { type: "boolean", description: "action:'wait_for' 时改为等待目标窗口消失" },
+      timeoutMs: { type: "integer", minimum: 500, maximum: 30000, description: "action:'wait_for' 最长等待毫秒（默认 8000）" }
     }
   }
 };
@@ -210,6 +213,29 @@ async function handleToolCall(args = {}) {
       content.push({ type: "image", data: fs.readFileSync(file).toString("base64"), mimeType: "image/png" });
     }
     return { content };
+  } else if (action === "wait_for") {
+    const waitTitle = String(args.waitTitle || "").trim().toLowerCase();
+    const waitGone = Boolean(args.waitGone);
+    const timeoutMs = Math.max(500, Math.min(30000, Number(args.timeoutMs) || 8000));
+    const deadline = Date.now() + timeoutMs;
+    let matched = null;
+    while (Date.now() <= deadline) {
+      const wres = await inst.request("windows", {});
+      const list = Array.isArray(wres?.windows) ? wres.windows : [];
+      const found = list.find((w) => {
+        if (args.hwnd && Number(w.hwnd) === Number(args.hwnd)) return true;
+        if (waitTitle && String(w.title || "").toLowerCase().includes(waitTitle)) return true;
+        return false;
+      });
+      if ((!waitGone && found) || (waitGone && !found)) {
+        matched = found || { gone: true };
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    res = matched
+      ? { ok: true, waited: true, matched }
+      : { ok: false, reason: `wait_for 超时 (${timeoutMs}ms)` };
   } else if (action === "click") {
     res = await inst.request("click", {
       hwnd: requireHwnd(),
