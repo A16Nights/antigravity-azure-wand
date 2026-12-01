@@ -183,6 +183,27 @@
       background: rgba(59, 130, 246, 0.07);
     }
     .form-row:last-child { border-bottom: none; padding-bottom: 6px; }
+    .sub-setting {
+      transition: opacity 0.18s ease, filter 0.18s ease;
+    }
+    .form-row.sub-setting {
+      margin-left: 8px;
+      padding-left: 12px;
+      border-left: 2px solid var(--border);
+    }
+    .sub-setting.is-disabled {
+      opacity: 0.44;
+      filter: grayscale(0.45);
+      cursor: not-allowed;
+    }
+    .sub-setting.is-disabled:hover { background: transparent; }
+    .sub-setting.is-disabled input,
+    .sub-setting.is-disabled select,
+    .sub-setting.is-disabled button,
+    .sub-setting.is-disabled label,
+    .sub-setting.is-disabled .theme-grid {
+      pointer-events: none;
+    }
     .form-label { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 190px; }
     .form-label strong { font-size: 12.8px; font-weight: 600; }
 
@@ -655,7 +676,7 @@
           <label class="switch"><input type="checkbox" id="f-cursorIndicatorEnabled" onchange="onFieldChange()" /><span class="slider"></span></label>
         </div>
 
-        <div class="form-row">
+        <div class="form-row sub-setting" id="row-cursor-tag" data-parent-label="开启鼠标旁独立指示标签">
           <div class="form-label">
             <strong>控制时鼠标提示标签文字</strong>
             <span class="muted">鼠标旁胶囊徽章显示的短文字（最多 18 字，可自定义显示）</span>
@@ -664,7 +685,7 @@
           <input type="text" id="f-cursorTagText" maxlength="18" style="width:200px;" oninput="onFieldChange()" />
         </div>
 
-        <div class="form-row">
+        <div class="form-row sub-setting" id="row-remote-visible" data-parent-label="屏幕光晕 / 鼠标标签 / 思考浮窗任一视觉提示">
           <div class="form-label">
             <strong>远程桌面与录屏可见</strong>
             <span class="muted">开启后录屏/远程共享画面也能看到光晕提示和浮窗</span>
@@ -672,7 +693,7 @@
           <label class="switch"><input type="checkbox" id="f-remoteIndicatorVisible" onchange="onFieldChange()" /><span class="slider"></span></label>
         </div>
 
-        <div class="form-row">
+        <div class="form-row sub-setting" id="row-indicator-text" data-parent-label="开启屏幕边缘光晕与横幅提示">
           <div class="form-label">
             <strong>自定义横幅提示文字</strong>
             <span class="muted">支持任意个性文案（最多 120 字）</span>
@@ -681,7 +702,7 @@
           <input type="text" id="f-indicatorText" maxlength="120" style="width:280px;max-width:100%;" oninput="onFieldChange()" />
         </div>
 
-        <div class="form-row">
+        <div class="form-row sub-setting" id="row-indicator-pos" data-parent-label="开启屏幕边缘光晕与横幅提示">
           <div class="form-label">
             <strong>提示条停靠位置</strong>
             <span class="muted">顶部居中或底部居中</span>
@@ -692,7 +713,7 @@
           </select>
         </div>
 
-        <div class="form-row">
+        <div class="form-row sub-setting" id="row-indicator-idle" data-parent-label="开启屏幕边缘光晕与横幅提示">
           <div class="form-label">
             <strong>操作结束后隐藏延时：<span id="v-indicatorIdleMs">800</span> ms</strong>
             <span class="muted">单步操作完成后保留提示条的缓冲时长（200~3000 ms）</span>
@@ -726,7 +747,7 @@
           <label class="switch"><input type="checkbox" id="f-progressOverlayEnabled" onchange="onFieldChange()" /><span class="slider"></span></label>
         </div>
 
-        <div class="stack" style="gap:7px;padding:8px 0;border-bottom:1px solid rgba(143,155,184,0.12);">
+        <div class="stack sub-setting" id="row-overlay-theme" data-parent-label="屏幕光晕 / 鼠标标签 / 思考浮窗任一视觉提示" style="gap:7px;padding:8px 0;border-bottom:1px solid rgba(143,155,184,0.12);">
           <div class="form-label">
             <strong>浮窗与光晕卡片风格</strong>
             <span class="muted">四套苍蓝系玻璃卡片风格，同步作用于思考浮窗、鼠标标签胶囊与屏幕光晕</span>
@@ -734,7 +755,7 @@
           <div class="theme-grid" id="overlay-theme-grid"></div>
         </div>
 
-        <div class="form-row">
+        <div class="form-row sub-setting" id="row-overlay-mode" data-parent-label="启用思考与操作浮窗">
           <div class="form-label">
             <strong>浮窗内容显示模式</strong>
             <span class="muted">原文逐步记录或精炼摘要</span>
@@ -745,7 +766,7 @@
           </select>
         </div>
 
-        <div class="form-row">
+        <div class="form-row sub-setting" id="row-overlay-opacity" data-parent-label="启用思考与操作浮窗">
           <div class="form-label">
             <strong>浮窗不透明度：<span id="v-progressOverlayOpacity">72</span>%</strong>
             <span class="muted">调节半透明毛玻璃感（20%~100%）</span>
@@ -753,7 +774,7 @@
           <input type="range" id="f-progressOverlayOpacity" min="20" max="100" step="2" style="width:200px;" oninput="document.getElementById('v-progressOverlayOpacity').textContent=this.value;onFieldChange()" />
         </div>
 
-        <div class="form-row">
+        <div class="form-row sub-setting" id="row-overlay-size" data-parent-label="启用思考与操作浮窗">
           <div class="form-label">
             <strong>浮窗尺寸（宽 × 高 px）</strong>
             <span class="muted">宽度 240~1600，高度 160~1600</span>
@@ -765,7 +786,7 @@
           </div>
         </div>
 
-        <div class="form-row">
+        <div class="form-row sub-setting" id="row-overlay-pos" data-parent-label="启用思考与操作浮窗">
           <div class="form-label">
             <strong>浮窗停靠位置</strong>
             <span class="muted">选择四角吸附或自定义屏幕坐标</span>
@@ -779,7 +800,7 @@
           </select>
         </div>
 
-        <div class="form-row" id="row-custom-pos">
+        <div class="form-row sub-setting" id="row-custom-pos" data-parent-label="启用思考与操作浮窗">
           <div class="form-label">
             <strong>自定义浮窗坐标（X / Y）</strong>
             <span class="muted">仅在停靠位置为「自定义坐标」时生效</span>
@@ -790,7 +811,7 @@
           </div>
         </div>
 
-        <div class="form-row">
+        <div class="form-row sub-setting" id="row-overlay-locked" data-parent-label="启用思考与操作浮窗">
           <div class="form-label">
             <strong>锁定浮窗并穿透鼠标点击</strong>
             <span class="muted">开启后鼠标可直接穿透浮窗操作底层应用，完全不挡手</span>
@@ -798,7 +819,7 @@
           <label class="switch"><input type="checkbox" id="f-progressOverlayLocked" onchange="onFieldChange()" /><span class="slider"></span></label>
         </div>
 
-        <div class="form-row">
+        <div class="form-row sub-setting" id="row-overlay-lock-key" data-parent-label="启用思考与操作浮窗">
           <div class="form-label">
             <strong>浮窗锁定切换快捷键</strong>
             <span class="muted">可选，如 <code>Ctrl+Alt+L</code></span>
@@ -1071,8 +1092,42 @@
       renderIndicatorTemplates();
       renderCursorTagTemplates();
       renderOverlayThemes();
+      syncDependentOverlaySettings();
       renderTools();
       renderPrograms();
+    }
+
+    function setWandSubRowState(rowId, enabled) {
+      const row = document.getElementById(rowId);
+      if (!row) return;
+      row.classList.toggle("is-disabled", !enabled);
+      row.setAttribute("aria-disabled", enabled ? "false" : "true");
+      const label = row.getAttribute("data-parent-label") || "对应开关";
+      if (!enabled) row.title = `需先开启「${label}」才会生效`;
+      else row.removeAttribute("title");
+      row.querySelectorAll("input, select, button").forEach((el) => {
+        el.disabled = !enabled;
+      });
+    }
+
+    function syncDependentOverlaySettings() {
+      const indOn = Boolean(document.getElementById("f-indicatorEnabled")?.checked);
+      const curOn = Boolean(document.getElementById("f-cursorIndicatorEnabled")?.checked);
+      const ovlOn = Boolean(document.getElementById("f-progressOverlayEnabled")?.checked);
+      const anyVisualOn = indOn || curOn || ovlOn;
+      setWandSubRowState("row-cursor-tag", curOn);
+      setWandSubRowState("row-indicator-text", indOn);
+      setWandSubRowState("row-indicator-pos", indOn);
+      setWandSubRowState("row-indicator-idle", indOn);
+      setWandSubRowState("row-remote-visible", anyVisualOn);
+      setWandSubRowState("row-overlay-theme", anyVisualOn);
+      setWandSubRowState("row-overlay-mode", ovlOn);
+      setWandSubRowState("row-overlay-opacity", ovlOn);
+      setWandSubRowState("row-overlay-size", ovlOn);
+      setWandSubRowState("row-overlay-pos", ovlOn);
+      setWandSubRowState("row-custom-pos", ovlOn);
+      setWandSubRowState("row-overlay-locked", ovlOn);
+      setWandSubRowState("row-overlay-lock-key", ovlOn);
     }
 
     function readDraftFromForm() {
@@ -1115,6 +1170,7 @@
 
     function onFieldChange() {
       readDraftFromForm();
+      syncDependentOverlaySettings();
       markDirty(true);
     }
 
