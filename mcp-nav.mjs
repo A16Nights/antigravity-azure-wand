@@ -28,7 +28,7 @@ async function handleMessage(msg) {
           result: {
             protocolVersion: params?.protocolVersion || PROTOCOL_VERSION,
             capabilities: { tools: {}, resources: {} },
-            serverInfo: { name: "azure-wand-nav", version: "1.4.0" }
+            serverInfo: { name: "azure-wand-nav", version: "1.4.1" }
           }
         });
         return;
