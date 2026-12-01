@@ -3,6 +3,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { WandStore } from "./lib/wand-store.mjs";
 import { IndependentInputEngine, CURSOR_STATE_IDS } from "./engine/independent/engine.mjs";
+import { saveWorkflow, loadWorkflow, listWorkflows } from "./lib/workflow-cache.mjs";
+
+const PLUGIN_VERSION = (() => {
+  try { return JSON.parse(fs.readFileSync(new URL("./plugin.json", import.meta.url), "utf8")).version || "1.4.0"; }
+  catch { return "1.4.0"; }
+})();
 
 const store = new WandStore();
 store.ensureInitialized();
@@ -58,7 +64,7 @@ const TOOL_DEF = {
     properties: {
       action: {
         type: "string",
-        enum: ["status", "windows", "capture", "click", "type", "key", "scroll", "drag", "move", "pause", "resume", "overlay", "wait_for"],
+        enum: ["status", "windows", "capture", "click", "type", "key", "scroll", "drag", "move", "pause", "resume", "overlay", "wait_for", "workflow_save", "workflow_load", "workflow_list"],
         description: "要执行的独立输入动作"
       },
       hwnd: { type: "integer", description: "目标顶层窗口句柄（click/type/key/scroll/drag 必填，先通过 windows 获取）" },
@@ -88,7 +94,10 @@ const TOOL_DEF = {
       },
       waitTitle: { type: "string", description: "action:'wait_for' 时等待出现的窗口标题子串" },
       waitGone: { type: "boolean", description: "action:'wait_for' 时改为等待目标窗口消失" },
-      timeoutMs: { type: "integer", minimum: 500, maximum: 30000, description: "action:'wait_for' 最长等待毫秒（默认 8000）" }
+      timeoutMs: { type: "integer", minimum: 500, maximum: 30000, description: "action:'wait_for' 最长等待毫秒（默认 8000）" },
+      workflowName: { type: "string", description: "action:'workflow_save' / 'workflow_load' 时的操作宏名称" },
+      workflowDescription: { type: "string", description: "action:'workflow_save' 时的操作宏说明" },
+      steps: { type: "array", items: { type: "object" }, description: "action:'workflow_save' 时的确定性动作序列" }
     }
   }
 };
@@ -282,6 +291,14 @@ async function handleToolCall(args = {}) {
       toY: Math.round(Number(args.toY || 0)),
       mode: reqMode
     });
+  } else if (action === "workflow_list") {
+    return { content: [{ type: "text", text: JSON.stringify({ ok: true, workflows: listWorkflows() }, null, 2) }] };
+  } else if (action === "workflow_load") {
+    const rec = loadWorkflow(args.workflowName);
+    return { content: [{ type: "text", text: JSON.stringify({ ok: Boolean(rec), workflow: rec }, null, 2) }] };
+  } else if (action === "workflow_save") {
+    const rec = saveWorkflow(args.workflowName, args.steps, { description: args.workflowDescription || "" });
+    return { content: [{ type: "text", text: JSON.stringify({ ok: true, workflow: rec }, null, 2) }] };
   } else {
     throw new Error(`未知 action: ${action}`);
   }
@@ -318,7 +335,7 @@ process.stdin.on("data", async (chunk) => {
           result: {
             protocolVersion: params?.protocolVersion || "2024-11-05",
             capabilities: { tools: {} },
-            serverInfo: { name: "azure-wand-independent", version: "1.1.0" }
+            serverInfo: { name: "azure-wand-independent", version: PLUGIN_VERSION }
           }
         });
       } else if (method === "notifications/initialized") {
