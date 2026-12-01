@@ -222,3 +222,11 @@ test("MCP independent server exposes independent_input tool and honors master sw
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("Wave1 P0: avoidance enum exposed in mcp-independent and sidecar handles object rect", () => {
+  const mcpSrc = fs.readFileSync(path.join(ROOT_DIR, "mcp-independent.mjs"), "utf8");
+  const ps1Src = fs.readFileSync(path.join(ROOT_DIR, "engine/independent/sidecar.ps1"), "utf8");
+  assert.ok(mcpSrc.includes('"avoidance"'));
+  assert.ok(ps1Src.includes("$req.rect -is [string]"));
+  assert.ok(ps1Src.includes("$req.rect.x"));
+});

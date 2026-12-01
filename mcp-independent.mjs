@@ -77,7 +77,7 @@ const TOOL_DEF = {
       horizontal: { type: "boolean", description: "是否横向滚动" },
       mode: { type: "string", enum: ["auto", "uia", "message"], description: "投递通道（默认 auto：UIA 优先，回退窗口消息；strict 禁用物理鼠标）" },
       show: { type: "boolean", description: "action:'overlay' 时显示或隐藏 AI 光标" },
-      cursorMode: { type: "string", enum: ["companion", "clean"], description: "AI 光标模式：companion 陪伴常显 / clean 整洁自动收起" },
+      cursorMode: { type: "string", enum: ["companion", "clean", "avoidance"], description: "AI 光标模式：companion 陪伴常显 / clean 整洁自动收起 / avoidance 避让淡出" },
       cursorHoldMs: { type: "integer", minimum: 400, maximum: 15000, description: "clean 模式下动作后停留毫秒" },
       cursorSize: { type: "integer", minimum: 24, maximum: 192, description: "AI 光标大小（24-192px）" },
       cursorState: { type: "string", enum: [...CURSOR_STATE_IDS], description: "可选测试用光标状态（正常会自动切换）" },
@@ -179,12 +179,31 @@ async function handleToolCall(args = {}) {
   } else if (action === "capture") {
     const shotsDir = path.join(store.dataDir, "shots");
     fs.mkdirSync(shotsDir, { recursive: true });
+    // 自动清理超过 50 张的旧截图防止磁盘无限增长
+    try {
+      const oldShots = fs.readdirSync(shotsDir).filter((f) => f.endsWith(".png")).sort();
+      if (oldShots.length > 50) {
+        for (const f of oldShots.slice(0, oldShots.length - 50)) {
+          try { fs.unlinkSync(path.join(shotsDir, f)); } catch {}
+        }
+      }
+    } catch {}
     const file = path.join(shotsDir, `shot-${Date.now()}.png`);
+    let normRect = undefined;
+    if (args.rect && typeof args.rect === "object") {
+      const rx = Math.round(Number(args.rect.x || 0));
+      const ry = Math.round(Number(args.rect.y || 0));
+      const rw = Math.round(Number(args.rect.w || 0));
+      const rh = Math.round(Number(args.rect.h || 0));
+      if (rw > 0 && rh > 0) normRect = { x: rx, y: ry, w: rw, h: rh };
+    } else if (typeof args.rect === "string" && args.rect.trim()) {
+      normRect = args.rect.trim();
+    }
     res = await inst.request("capture", {
       path: file,
       scope: args.scope || "foreground",
       hwnd: Number.isFinite(Number(args.hwnd)) ? Math.round(Number(args.hwnd)) : undefined,
-      rect: args.rect || undefined
+      rect: normRect
     });
     const content = [{ type: "text", text: `截图已保存: ${file}` }];
     if (fs.existsSync(file)) {

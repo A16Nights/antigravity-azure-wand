@@ -2196,8 +2196,12 @@ function Invoke-Request($req) {
         $dir = [System.IO.Path]::GetDirectoryName($path)
         if (-not [string]::IsNullOrWhiteSpace($dir)) { [System.IO.Directory]::CreateDirectory($dir) | Out-Null }
         if ($req.rect) {
-          $parts = ([string]$req.rect) -split ','
-          $x = [int]$parts[0]; $y = [int]$parts[1]; $w = [int]$parts[2]; $h = [int]$parts[3]
+          if ($req.rect -is [string]) {
+            $parts = $req.rect -split ','
+            $x = [int]$parts[0]; $y = [int]$parts[1]; $w = [int]$parts[2]; $h = [int]$parts[3]
+          } else {
+            $x = [int]$req.rect.x; $y = [int]$req.rect.y; $w = [int]$req.rect.w; $h = [int]$req.rect.h
+          }
           [WandInput]::CapturePng($path, $x, $y, $w, $h) | Out-Null
         } else {
           [WandInput]::CapturePng($path, 0, 0, 0, 0) | Out-Null
