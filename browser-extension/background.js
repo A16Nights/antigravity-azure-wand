@@ -201,15 +201,30 @@ function extractPageInContext(options = {}) {
       }
       if (node.nodeType !== 1) return;
       if (isHiddenOrJunk(node)) return;
+      if (node.tagName === "PRE") {
+        const preTxt = String(node.innerText || "").trim();
+        if (preTxt) {
+          if (parts.length > 0 && parts[parts.length - 1] !== "\n") {
+            parts.push("\n");
+            totalLen += 1;
+          }
+          const slice = preTxt.slice(0, Math.max(0, limit - totalLen));
+          parts.push(slice);
+          totalLen += slice.length;
+          parts.push("\n");
+          totalLen += 1;
+        }
+        return;
+      }
       const isBlock = BLOCK_TAGS.has(node.tagName);
-      if (isBlock && parts.length > 0) {
+      if (isBlock && parts.length > 0 && parts[parts.length - 1] !== "\n") {
         parts.push("\n");
         totalLen += 1;
       }
       for (let c = node.firstChild; c && totalLen < limit; c = c.nextSibling) {
         walk(c);
       }
-      if (isBlock && parts.length > 0) {
+      if (isBlock && parts.length > 0 && parts[parts.length - 1] !== "\n") {
         parts.push("\n");
         totalLen += 1;
       }
@@ -392,6 +407,9 @@ async function handleCommand(cmd) {
       args: [options]
     });
     const result = injected?.[0]?.result;
+    if (!result || typeof result !== "object") {
+      throw new Error("页面脚本未返回有效结果（页面可能正在跳转或为受限内部页）");
+    }
     if (options.flashBadge !== false) flashReadBadge();
     await fetch(`${getBaseUrl()}/bridge/result`, {
       method: "POST",

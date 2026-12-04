@@ -45,15 +45,19 @@ test("LiveSense config sanitization, strict hostname filtering, and secret redac
   assert.equal(isUrlAllowed("https://mybank.example.com/account", cfg).allowed, false);
   assert.equal(isUrlAllowed("https://sub.secret.internal/page", cfg).allowed, false);
 
-  // Whitelist strict hostname match: block ?r=github.com and /github.com bypass
+  // Whitelist strict hostname & boundary-checked URL/path prefix match
   const wl = sanitizeLiveSenseConfig({
     domainFilterMode: "whitelist",
-    domainRules: ["github.com", "*.bilibili.com"]
+    domainRules: ["github.com", "*.bilibili.com", "https://docs.example.com", "myorg.example.org/team"]
   });
   assert.equal(isUrlAllowed("https://github.com/test", wl).allowed, true);
   assert.equal(isUrlAllowed("https://www.bilibili.com/video/BV123", wl).allowed, true);
   assert.equal(isUrlAllowed("https://evil.com/?r=github.com", wl).allowed, false);
   assert.equal(isUrlAllowed("https://evil.com/github.com", wl).allowed, false);
+  assert.equal(isUrlAllowed("https://docs.example.com/guide", wl).allowed, true);
+  assert.equal(isUrlAllowed("https://docs.example.com.evil.com/phish", wl).allowed, false);
+  assert.equal(isUrlAllowed("https://myorg.example.org/team/repo", wl).allowed, true);
+  assert.equal(isUrlAllowed("https://myorg.example.org/team-evil/repo", wl).allowed, false);
   assert.equal(isUrlAllowed("https://example.com", wl).allowed, false);
 
   assert.equal(isProcessBlocked("KeePassXC.exe", cfg), true);

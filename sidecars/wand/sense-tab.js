@@ -358,9 +358,13 @@
     if (!ls || !val) return;
     const list = Array.isArray(ls[field]) ? [...ls[field]] : [];
     const exists = list.some((item) => String(item).toLowerCase() === val.toLowerCase());
-    if (!exists) list.push(val);
     el.value = "";
-    saveLiveSensePatch({ [field]: list }, exists ? `规则已存在：${val}` : `已添加规则：${val}`);
+    if (exists) {
+      if (window.showToast) window.showToast(`规则已存在：${val}`);
+      return;
+    }
+    list.push(val);
+    saveLiveSensePatch({ [field]: list }, `已添加规则：${val}`);
   };
 
   window.__senseRemoveRule = (field, idx) => {
