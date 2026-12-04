@@ -142,10 +142,10 @@ async function handleToolCall(name, args = {}) {
 
   if (name === "live_sense_context") {
     const wantBrowser = ls.browserBridgeEnabled && ls.contextIncludeBrowser;
-    const wantBrowserBody = args.includeBrowserBody !== undefined ? Boolean(args.includeBrowserBody) : ls.contextIncludeBrowserBody;
-    const wantExplorer = args.includeExplorer !== undefined ? Boolean(args.includeExplorer) : (ls.explorerEnabled && ls.contextIncludeExplorer);
-    const wantClipboard = args.includeClipboard !== undefined ? Boolean(args.includeClipboard) : (ls.clipboardEnabled && ls.contextIncludeClipboard);
-    const wantForeground = args.includeForegroundText !== undefined ? Boolean(args.includeForegroundText) : (ls.desktopUiaEnabled && ls.contextIncludeForegroundText);
+    const wantBrowserBody = ls.browserBridgeEnabled && (args.includeBrowserBody !== undefined ? Boolean(args.includeBrowserBody) : ls.contextIncludeBrowserBody);
+    const wantExplorer = ls.explorerEnabled && (args.includeExplorer !== undefined ? Boolean(args.includeExplorer) : ls.contextIncludeExplorer);
+    const wantClipboard = ls.clipboardEnabled && (args.includeClipboard !== undefined ? Boolean(args.includeClipboard) : ls.contextIncludeClipboard);
+    const wantForeground = ls.desktopUiaEnabled && (args.includeForegroundText !== undefined ? Boolean(args.includeForegroundText) : ls.contextIncludeForegroundText);
 
     const tasks = {};
     if (wantBrowser) {

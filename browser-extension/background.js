@@ -5,11 +5,13 @@ const DEFAULT_EXT_CFG = {
 };
 
 let extCfg = { ...DEFAULT_EXT_CFG };
+let remoteSkipIncognito = true;
 let connected = false;
 let lastError = "";
 let lastSyncAt = 0;
 let lastTabCount = 0;
 let pollingActive = false;
+let pollAbortController = null;
 let syncTimer = null;
 
 async function loadExtCfg() {
@@ -58,6 +60,13 @@ function detectBrowserName() {
   return "Chromium";
 }
 
+function abortCurrentPoll() {
+  if (pollAbortController) {
+    try { pollAbortController.abort(); } catch {}
+    pollAbortController = null;
+  }
+}
+
 async function sendHeartbeat() {
   if (!extCfg.enabled) {
     connected = false;
@@ -65,7 +74,8 @@ async function sendHeartbeat() {
     return false;
   }
   try {
-    const tabs = await chrome.tabs.query({});
+    const allTabs = await chrome.tabs.query({});
+    const tabs = remoteSkipIncognito ? allTabs.filter((t) => !t.incognito) : allTabs;
     const manifest = chrome.runtime.getManifest();
     const payload = {
       browser: {
@@ -94,6 +104,10 @@ async function sendHeartbeat() {
       lastError = `HTTP ${res.status}`;
       setBadge("ERR", "#ef4444");
       return false;
+    }
+    const json = await res.json().catch(() => ({}));
+    if (json?.settings && typeof json.settings.skipIncognito === "boolean") {
+      remoteSkipIncognito = json.settings.skipIncognito;
     }
     connected = true;
     lastError = "";
@@ -128,6 +142,21 @@ function extractPageInContext(options = {}) {
       .replace(/\n{3,}/g, "\n\n")
       .trim();
 
+  const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "SVG", "CANVAS", "IFRAME", "NAV", "FOOTER", "ASIDE", "TEMPLATE"]);
+  const BLOCK_TAGS = new Set(["P", "DIV", "SECTION", "ARTICLE", "MAIN", "LI", "TR", "H1", "H2", "H3", "H4", "H5", "H6", "PRE", "BLOCKQUOTE", "BR", "HR"]);
+
+  const isHiddenOrJunk = (el) => {
+    if (!el || el.nodeType !== 1) return false;
+    if (SKIP_TAGS.has(el.tagName)) return true;
+    if (el.getAttribute("aria-hidden") === "true") return true;
+    if (el.classList && (el.classList.contains("advertisement") || el.classList.contains("ad"))) return true;
+    try {
+      const st = window.getComputedStyle(el);
+      if (st && (st.display === "none" || st.visibility === "hidden")) return true;
+    } catch {}
+    return false;
+  };
+
   const pickMainRoot = () => {
     const selectors = [
       "article",
@@ -153,13 +182,40 @@ function extractPageInContext(options = {}) {
     return best || document.body || document.documentElement;
   };
 
+  // Walk live DOM (preserving layout visibility & block newlines without detached cloneNode degradation)
   const extractSmartText = () => {
     const root = pickMainRoot();
     if (!root) return "";
-    const clone = root.cloneNode(true);
-    const junk = "script,style,noscript,svg,canvas,iframe,nav,footer,aside,.advertisement,.ad,[aria-hidden='true']";
-    clone.querySelectorAll(junk).forEach((el) => el.remove());
-    return cleanText(clone.innerText || clone.textContent || "");
+    const parts = [];
+    let totalLen = 0;
+    const limit = maxChars + 1000;
+    const walk = (node) => {
+      if (!node || totalLen >= limit) return;
+      if (node.nodeType === 3) {
+        const txt = (node.nodeValue || "").replace(/\s+/g, " ");
+        if (txt.trim()) {
+          parts.push(txt);
+          totalLen += txt.length;
+        }
+        return;
+      }
+      if (node.nodeType !== 1) return;
+      if (isHiddenOrJunk(node)) return;
+      const isBlock = BLOCK_TAGS.has(node.tagName);
+      if (isBlock && parts.length > 0) {
+        parts.push("\n");
+        totalLen += 1;
+      }
+      for (let c = node.firstChild; c && totalLen < limit; c = c.nextSibling) {
+        walk(c);
+      }
+      if (isBlock && parts.length > 0) {
+        parts.push("\n");
+        totalLen += 1;
+      }
+    };
+    walk(root);
+    return cleanText(parts.join(""));
   };
 
   const extractStructured = () => {
@@ -167,26 +223,29 @@ function extractPageInContext(options = {}) {
     if (!root) return "";
     const blocks = [];
     const seen = new Set();
+    let totalLen = 0;
+    const limit = maxChars + 1000;
     const nodes = root.querySelectorAll("h1,h2,h3,h4,h5,h6,p,pre,blockquote,li");
     for (const el of nodes) {
+      if (totalLen >= limit) break;
       if (el.closest("nav,footer,aside,script,style,noscript")) continue;
+      if (isHiddenOrJunk(el)) continue;
       const tag = el.tagName.toLowerCase();
       const txt = cleanText(el.innerText || "");
       if (!txt || seen.has(txt)) continue;
       seen.add(txt);
+      let line = txt;
       if (/^h[1-6]$/.test(tag)) {
-        const lvl = Number(tag[1]);
-        blocks.push(`${"#".repeat(lvl)} ${txt}`);
+        line = `${"#".repeat(Number(tag[1]))} ${txt}`;
       } else if (tag === "pre") {
-        blocks.push("```\n" + txt + "\n```");
+        line = "```\n" + txt + "\n```";
       } else if (tag === "blockquote") {
-        blocks.push("> " + txt.replace(/\n/g, "\n> "));
+        line = "> " + txt.replace(/\n/g, "\n> ");
       } else if (tag === "li") {
-        blocks.push(`- ${txt}`);
-      } else {
-        blocks.push(txt);
+        line = `- ${txt}`;
       }
-      if (blocks.join("\n\n").length > maxChars + 1000) break;
+      blocks.push(line);
+      totalLen += line.length + 2;
     }
     const joined = blocks.join("\n\n");
     return joined.length > 120 ? joined : extractSmartText();
@@ -246,17 +305,18 @@ function extractPageInContext(options = {}) {
   if (options.includeTables !== false) {
     for (const tbl of Array.from(document.querySelectorAll("table")).slice(0, 6)) {
       const rows = [];
+      let headerColCount = 0;
       for (const tr of Array.from(tbl.querySelectorAll("tr")).slice(0, 25)) {
         const cells = Array.from(tr.querySelectorAll("th,td"))
           .slice(0, 12)
           .map((c) => cleanText(c.innerText || "").replace(/\|/g, "\\|").replace(/\n+/g, " "));
-        if (cells.some(Boolean)) rows.push(`| ${cells.join(" | ")} |`);
-      }
-      if (rows.length >= 2) {
-        const colCount = rows[0].split("|").length - 2;
-        if (colCount > 0) {
-          rows.splice(1, 0, `| ${Array(colCount).fill("---").join(" | ")} |`);
+        if (cells.some(Boolean)) {
+          if (rows.length === 0) headerColCount = cells.length;
+          rows.push(`| ${cells.join(" | ")} |`);
         }
+      }
+      if (rows.length >= 2 && headerColCount > 0) {
+        rows.splice(1, 0, `| ${Array(headerColCount).fill("---").join(" | ")} |`);
         tables.push(rows.join("\n"));
       }
     }
@@ -264,9 +324,10 @@ function extractPageInContext(options = {}) {
 
   const formDrafts = [];
   if (options.includeFormDrafts) {
-    for (const el of Array.from(document.querySelectorAll("textarea, input[type='text'], input[type='search'], input[type='email'], [contenteditable='true']")).slice(0, 15)) {
+    const sel = "textarea, input:not([type]), input[type='text'], input[type='search'], input[type='email'], input[type='url'], [contenteditable='true']";
+    for (const el of Array.from(document.querySelectorAll(sel)).slice(0, 15)) {
       const type = (el.getAttribute("type") || "").toLowerCase();
-      if (type === "password") continue;
+      if (type === "password" || type === "hidden") continue;
       const val = cleanText(el.value !== undefined ? el.value : el.innerText || "").slice(0, 800);
       if (!val) continue;
       formDrafts.push({
@@ -312,9 +373,9 @@ async function waitForTabLoaded(tabId, timeoutMs = 8000) {
 async function handleCommand(cmd) {
   const requestId = cmd.requestId;
   const options = cmd.options || {};
+  let tempTabId = null;
   try {
     let targetTabId = cmd.tabId;
-    let tempTabId = null;
 
     if (cmd.type === "open_and_read" && cmd.url) {
       const created = await chrome.tabs.create({ url: cmd.url, active: false });
@@ -331,9 +392,6 @@ async function handleCommand(cmd) {
       args: [options]
     });
     const result = injected?.[0]?.result;
-    if (tempTabId !== null) {
-      try { await chrome.tabs.remove(tempTabId); } catch {}
-    }
     if (options.flashBadge !== false) flashReadBadge();
     await fetch(`${getBaseUrl()}/bridge/result`, {
       method: "POST",
@@ -346,6 +404,10 @@ async function handleCommand(cmd) {
       headers: buildHeaders(),
       body: JSON.stringify({ requestId, ok: false, error: err?.message || String(err) })
     }).catch(() => {});
+  } finally {
+    if (tempTabId !== null) {
+      try { await chrome.tabs.remove(tempTabId); } catch {}
+    }
   }
 }
 
@@ -357,10 +419,13 @@ async function pollLoop() {
       await new Promise((r) => setTimeout(r, 2000));
       continue;
     }
+    const ctrl = new AbortController();
+    pollAbortController = ctrl;
     try {
       const res = await fetch(`${getBaseUrl()}/bridge/poll`, {
         method: "GET",
-        headers: buildHeaders()
+        headers: buildHeaders(),
+        signal: ctrl.signal
       });
       if (!res.ok) {
         connected = false;
@@ -375,9 +440,15 @@ async function pollLoop() {
         handleCommand(json.command);
       }
     } catch (err) {
+      if (err?.name === "AbortError") {
+        // Reconnect immediately on config change
+        continue;
+      }
       connected = false;
       lastError = err?.message || "等待苍蓝魔杖启动...";
       await new Promise((r) => setTimeout(r, 2500));
+    } finally {
+      if (pollAbortController === ctrl) pollAbortController = null;
     }
   }
 }
@@ -385,7 +456,7 @@ async function pollLoop() {
 async function bootstrap() {
   await loadExtCfg();
   try {
-    chrome.alarms.create("azure-wand-heartbeat", { periodInMinutes: 0.4 });
+    chrome.alarms.create("azure-wand-heartbeat", { periodInMinutes: 0.5 });
   } catch {}
   await sendHeartbeat();
   pollLoop();
@@ -429,6 +500,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       };
       await chrome.storage.local.set(next);
       extCfg = next;
+      abortCurrentPoll();
       const ok = await sendHeartbeat();
       if (!pollingActive) pollLoop();
       sendResponse({ ok, config: extCfg, connected, lastError, lastTabCount });
@@ -436,6 +508,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     }
     if (msg?.type === "reconnect") {
       await loadExtCfg();
+      abortCurrentPoll();
       const ok = await sendHeartbeat();
       if (!pollingActive) pollLoop();
       sendResponse({ ok, connected, lastError, lastTabCount });
