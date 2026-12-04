@@ -81,10 +81,10 @@
     if (badgeEl) {
       if (st.connected) {
         badgeEl.className = "badge ok";
-        badgeEl.textContent = "🟢 浏览器扩展已在线";
+        badgeEl.textContent = st.sharedInstance ? "🟢 浏览器扩展已在线（共享主桥接）" : "🟢 浏览器扩展已在线";
       } else if (st.listening) {
         badgeEl.className = "badge warn";
-        badgeEl.textContent = "🟡 桥接就绪 · 等待浏览器扩展连接";
+        badgeEl.textContent = st.sharedInstance ? "🟡 已连接主桥接 · 等待浏览器扩展" : "🟡 桥接就绪 · 等待浏览器扩展连接";
       } else {
         badgeEl.className = "badge danger";
         badgeEl.textContent = st.lastError ? `🔴 ${st.lastError}` : "🔴 桥接未监听";

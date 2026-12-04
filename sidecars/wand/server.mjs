@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { WandStore } from "../../lib/wand-store.mjs";
-import { LiveSenseBridge } from "../../lib/live-sense-bridge.mjs";
+import { LiveSenseBridge, fetchBridgeStatus, callBridgeReadPage } from "../../lib/live-sense-bridge.mjs";
 import {
   readDesktopWindowText,
   readExplorerContext,
@@ -35,6 +35,25 @@ const store = new WandStore();
 store.ensureInitialized();
 const senseBridge = new LiveSenseBridge(() => store.readConfig().liveSense);
 senseBridge.reconfigure().catch(() => {});
+
+async function getEffectiveSenseStatus() {
+  const local = senseBridge.getStatus();
+  if (local.listening) return local;
+  const ls = store.readConfig().liveSense;
+  if (!ls?.enabled || !ls?.browserBridgeEnabled) return local;
+  const remote = await fetchBridgeStatus(ls);
+  if (remote && remote.ok) {
+    return { ...remote, sharedInstance: true, lastError: "" };
+  }
+  return local;
+}
+
+async function readPageEffective(params, ls) {
+  if (senseBridge._listening) {
+    return senseBridge.requestReadPage(params, ls);
+  }
+  return callBridgeReadPage(ls, params);
+}
 
 const PORT = parseInt(
   process.env.ANTIGRAVITY_SIDECAR_WEB_PORT || process.env.PORT || "18799",
@@ -210,11 +229,15 @@ const server = http.createServer(async (req, res) => {
         const body = await readBody(req);
         const config = store.updateConfig(body);
         const reconf = await senseBridge.reconfigure();
+        const effectiveStatus = await getEffectiveSenseStatus();
+        const finalReconf = !reconf.ok && effectiveStatus.sharedInstance
+          ? { ok: true, port: effectiveStatus.port, sharedInstance: true }
+          : reconf;
         sendJson(res, 200, {
           ok: true,
           config,
-          senseStatus: senseBridge.getStatus(),
-          senseBridgeReconfigure: reconf
+          senseStatus: effectiveStatus,
+          senseBridgeReconfigure: finalReconf
         });
         return;
       }
@@ -227,17 +250,19 @@ const server = http.createServer(async (req, res) => {
       if (req.method === "POST" && pathname === "/api/reset") {
         const config = store.resetConfig();
         const reconf = await senseBridge.reconfigure();
+        const effectiveStatus = await getEffectiveSenseStatus();
         sendJson(res, 200, {
           ok: true,
           config,
-          senseStatus: senseBridge.getStatus(),
-          senseBridgeReconfigure: reconf
+          senseStatus: effectiveStatus,
+          senseBridgeReconfigure: !reconf.ok && effectiveStatus.sharedInstance ? { ok: true, sharedInstance: true } : reconf
         });
         return;
       }
       if (req.method === "GET" && pathname === "/api/sense/status") {
+        const effectiveStatus = await getEffectiveSenseStatus();
         sendJson(res, 200, {
-          ...senseBridge.getStatus(),
+          ...effectiveStatus,
           extensionDir: path.join(PLUGIN_ROOT, "browser-extension")
         });
         return;
@@ -250,7 +275,8 @@ const server = http.createServer(async (req, res) => {
       if (req.method === "POST" && pathname === "/api/sense/reset") {
         const config = store.resetLiveSenseConfig();
         await senseBridge.reconfigure();
-        sendJson(res, 200, { ok: true, config, senseStatus: senseBridge.getStatus() });
+        const effectiveStatus = await getEffectiveSenseStatus();
+        sendJson(res, 200, { ok: true, config, senseStatus: effectiveStatus });
         return;
       }
       if (req.method === "POST" && pathname === "/api/sense/open-ext-dir") {
@@ -275,7 +301,7 @@ const server = http.createServer(async (req, res) => {
         }
         let result;
         if (kind === "page") {
-          result = await senseBridge.requestReadPage({ url: body.url, tabId: body.tabId }, ls);
+          result = await readPageEffective({ url: body.url, tabId: body.tabId }, ls);
         } else if (kind === "foreground") {
           result = await readDesktopWindowText({ foregroundOnly: true }, ls);
         } else if (kind === "window") {
@@ -288,13 +314,13 @@ const server = http.createServer(async (req, res) => {
           result = await listActiveApps(ls);
         } else if (kind === "context") {
           const [browserStatus, explorer, clipboard, foreground] = await Promise.all([
-            ls.browserBridgeEnabled && ls.contextIncludeBrowser ? Promise.resolve(senseBridge.getStatus()) : Promise.resolve({ skipped: true }),
+            ls.browserBridgeEnabled && ls.contextIncludeBrowser ? getEffectiveSenseStatus() : Promise.resolve({ skipped: true }),
             ls.explorerEnabled && ls.contextIncludeExplorer ? readExplorerContext(ls) : Promise.resolve({ skipped: true }),
             ls.clipboardEnabled && ls.contextIncludeClipboard ? readClipboardText(ls) : Promise.resolve({ skipped: true }),
             ls.desktopUiaEnabled && ls.contextIncludeForegroundText ? readDesktopWindowText({ foregroundOnly: true }, ls) : Promise.resolve({ skipped: true })
           ]);
           const browserActivePage = ls.browserBridgeEnabled && ls.contextIncludeBrowser && ls.contextIncludeBrowserBody && browserStatus.connected
-            ? await senseBridge.requestReadPage({ maxChars: ls.contextBrowserBodyMaxChars }, ls)
+            ? await readPageEffective({ maxChars: ls.contextBrowserBodyMaxChars }, ls)
             : { skipped: true };
           result = { ok: true, browserStatus, browserActivePage, explorer, clipboard, foreground };
         } else {
