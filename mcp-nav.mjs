@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import fs from "node:fs";
 import readline from "node:readline";
 import {
   getSidebarToolDefinition,
@@ -10,6 +11,13 @@ import {
 
 const PLUGIN_ID = "azure-wand";
 const PROTOCOL_VERSION = "2024-11-05";
+const PLUGIN_VERSION = (() => {
+  try {
+    return JSON.parse(fs.readFileSync(new URL("./plugin.json", import.meta.url), "utf8")).version || "1.5.1";
+  } catch {
+    return "1.5.1";
+  }
+})();
 
 function send(msg) {
   process.stdout.write(JSON.stringify(msg) + "\n");
@@ -28,7 +36,7 @@ async function handleMessage(msg) {
           result: {
             protocolVersion: params?.protocolVersion || PROTOCOL_VERSION,
             capabilities: { tools: {}, resources: {} },
-            serverInfo: { name: "azure-wand-nav", version: "1.4.1" }
+            serverInfo: { name: "azure-wand-nav", version: PLUGIN_VERSION }
           }
         });
         return;

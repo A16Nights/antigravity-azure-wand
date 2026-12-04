@@ -54,7 +54,8 @@ function sendJson(res, status, data) {
 
 function isAllowedLocalOrigin(req) {
   const origin = String(req.headers?.origin || "").trim();
-  if (!origin || origin === "null") return true;
+  if (!origin) return true;
+  if (origin.toLowerCase() === "null") return false;
   try {
     const u = new URL(origin);
     const h = u.hostname.toLowerCase();
@@ -208,8 +209,13 @@ const server = http.createServer(async (req, res) => {
       if (req.method === "POST" && pathname === "/api/config") {
         const body = await readBody(req);
         const config = store.updateConfig(body);
-        await senseBridge.reconfigure();
-        sendJson(res, 200, { ok: true, config, senseStatus: senseBridge.getStatus() });
+        const reconf = await senseBridge.reconfigure();
+        sendJson(res, 200, {
+          ok: true,
+          config,
+          senseStatus: senseBridge.getStatus(),
+          senseBridgeReconfigure: reconf
+        });
         return;
       }
       if (req.method === "POST" && pathname === "/api/preset") {
@@ -220,8 +226,13 @@ const server = http.createServer(async (req, res) => {
       }
       if (req.method === "POST" && pathname === "/api/reset") {
         const config = store.resetConfig();
-        await senseBridge.reconfigure();
-        sendJson(res, 200, { ok: true, config, senseStatus: senseBridge.getStatus() });
+        const reconf = await senseBridge.reconfigure();
+        sendJson(res, 200, {
+          ok: true,
+          config,
+          senseStatus: senseBridge.getStatus(),
+          senseBridgeReconfigure: reconf
+        });
         return;
       }
       if (req.method === "GET" && pathname === "/api/sense/status") {
@@ -254,6 +265,14 @@ const server = http.createServer(async (req, res) => {
         const body = await readBody(req);
         const kind = String(body.kind || "page");
         const ls = store.readConfig().liveSense;
+        if (!ls?.enabled) {
+          sendJson(res, 200, {
+            ok: true,
+            kind,
+            result: { ok: false, disabled: true, error: "原生直读总开关当前已关闭，请先开启后再试读" }
+          });
+          return;
+        }
         let result;
         if (kind === "page") {
           result = await senseBridge.requestReadPage({ url: body.url, tabId: body.tabId }, ls);
@@ -268,15 +287,16 @@ const server = http.createServer(async (req, res) => {
         } else if (kind === "processes") {
           result = await listActiveApps(ls);
         } else if (kind === "context") {
-          const [browserStatus, explorer, foreground] = await Promise.all([
-            Promise.resolve(senseBridge.getStatus()),
+          const [browserStatus, explorer, clipboard, foreground] = await Promise.all([
+            ls.browserBridgeEnabled && ls.contextIncludeBrowser ? Promise.resolve(senseBridge.getStatus()) : Promise.resolve({ skipped: true }),
             ls.explorerEnabled && ls.contextIncludeExplorer ? readExplorerContext(ls) : Promise.resolve({ skipped: true }),
+            ls.clipboardEnabled && ls.contextIncludeClipboard ? readClipboardText(ls) : Promise.resolve({ skipped: true }),
             ls.desktopUiaEnabled && ls.contextIncludeForegroundText ? readDesktopWindowText({ foregroundOnly: true }, ls) : Promise.resolve({ skipped: true })
           ]);
           const browserActivePage = ls.browserBridgeEnabled && ls.contextIncludeBrowser && ls.contextIncludeBrowserBody && browserStatus.connected
             ? await senseBridge.requestReadPage({ maxChars: ls.contextBrowserBodyMaxChars }, ls)
             : { skipped: true };
-          result = { ok: true, browserStatus, browserActivePage, explorer, foreground };
+          result = { ok: true, browserStatus, browserActivePage, explorer, clipboard, foreground };
         } else {
           result = { ok: false, error: `未知测试类型: ${kind}` };
         }

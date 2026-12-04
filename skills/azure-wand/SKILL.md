@@ -12,7 +12,7 @@ description: 苍蓝魔杖（Azure Wand）— Windows 桌面与网页低打扰可
 2. **完全不抢鼠标与焦点 + 独立 15 状态 AI 光标（`independent_input`）**：
    - 先调 `independent_input({ action: "status" })` 确认未暂停（`Ctrl+Alt+Q` 全局急停），再 `windows` 获取目标 `hwnd`，随后用 `click` / `type` / `key` / `scroll` / `drag` 向该 `hwnd` 投递 UIA / 窗口消息。
    - 严格禁止动用真实鼠标与抢焦点；AI 光标在屏幕置顶穿透显示并按操作在 15 个状态间自动切换。
-2. **26 项综合桌面与网页操控工具（`windows_computer_use_*`）**：
+3. **26 项综合桌面与网页操控工具（`windows_computer_use_*`）**：
    - 网页任务优先走内置后台 CDP 通道；桌面任务优先走 `snapshot` / `find` / `invoke` / `set_value`；需要坐标点击自绘界面时由低打扰模式短暂借用并展示苍蓝边缘光晕、自定义鼠标标签与苍蓝玻璃思考浮窗，按 `Esc` 立即停止。
-3. **打开控制面板**：
+4. **打开控制面板**：
    - 仅在用户需要打开面板调参时输出 `[苍蓝魔杖](sidecar://azure-wand/wand/)`（Antigravity 2.35.1+ 会自动在侧栏弹开）或调用 `open_azure_wand_ui`，可在侧栏配置独立 AI 光标（总开关、陪伴/整洁模式、大小、光标主题包、15 状态实时点击预览）、浮窗 4 套玻璃主题、自定义鼠标标签、26 项工具开关与白名单。

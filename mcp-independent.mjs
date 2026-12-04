@@ -111,7 +111,9 @@ function formatResult(action, r) {
   if (action === "status") {
     const mode = r.cursorMode === "clean"
       ? `整洁模式 (${r.cursorHoldMs || 2600}ms 收起, ${r.cursorSize || 64}px, 状态:${r.cursorState || "pointer"})`
-      : `陪伴模式 (常显, ${r.cursorSize || 64}px, 状态:${r.cursorState || "pointer"})`;
+      : r.cursorMode === "avoidance"
+        ? `避让淡出模式 (停留淡出, ${r.cursorSize || 64}px, 状态:${r.cursorState || "pointer"})`
+        : `陪伴模式 (常显, ${r.cursorSize || 64}px, 状态:${r.cursorState || "pointer"})`;
     return [
       `独立输入状态: ${r.paused ? "已暂停" : "运行中"} (热键: ${r.hotkey || "Ctrl+Alt+Q"})`,
       `AI 光标: ${r.overlay ? "显示中" : "已隐藏"} · ${mode}`,
@@ -226,7 +228,7 @@ async function handleToolCall(args = {}) {
     const hasHwnd = Number.isFinite(Number(args.hwnd)) && Number(args.hwnd) > 0;
     const waitTitle = String(args.waitTitle || "").trim().toLowerCase();
     if (!hasHwnd && !waitTitle) {
-      return { content: [{ type: "text", text: JSON.stringify({ ok: false, reason: "wait_for 至少需要提供 hwnd 或 waitTitle 之一" }) }] };
+      return { isError: true, content: [{ type: "text", text: JSON.stringify({ ok: false, reason: "wait_for 至少需要提供 hwnd 或 waitTitle 之一" }) }] };
     }
     const waitGone = Boolean(args.waitGone);
     const timeoutMs = Math.max(500, Math.min(30000, Number(args.timeoutMs) || 8000));

@@ -2,13 +2,15 @@
 (function () {
   let senseStatus = null;
   let pollTimer = null;
+  let lastPreviewText = "点击上方任意试读按钮，即可实时查看原生直读返回的纯数据结果。";
 
   function escHtml(s) {
     return String(s ?? "")
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
   }
 
   function getLs() {
@@ -19,21 +21,36 @@
     return window.draft.liveSense;
   }
 
+  function syncLiveSenseOnly(nextLiveSense) {
+    if (!nextLiveSense || typeof nextLiveSense !== "object") return;
+    if (window.state?.config) {
+      window.state.config.liveSense = structuredClone(nextLiveSense);
+    }
+    if (window.draft) {
+      window.draft.liveSense = structuredClone(nextLiveSense);
+    }
+  }
+
   async function saveLiveSensePatch(patch, toastMsg = "原生直读设置已生效") {
     const ls = getLs();
     if (!ls) return;
-    Object.assign(ls, patch);
+    const nextLs = { ...ls, ...patch };
     try {
       const res = await window.api("/api/config", {
         method: "POST",
-        body: JSON.stringify({ liveSense: ls })
+        body: JSON.stringify({ liveSense: nextLs })
       });
-      if (res?.config) {
-        window.state.config = res.config;
-        window.draft = structuredClone(res.config);
+      if (res?.config?.liveSense) {
+        syncLiveSenseOnly(res.config.liveSense);
       }
       if (res?.senseStatus) senseStatus = res.senseStatus;
       renderSenseTab();
+      if (res?.senseBridgeReconfigure && res.senseBridgeReconfigure.ok === false) {
+        if (window.showToast) {
+          window.showToast(`⚠ 桥接监听失败：${res.senseBridgeReconfigure.error || "端口不可用"}`);
+        }
+        return;
+      }
       if (toastMsg && window.showToast) window.showToast(toastMsg);
     } catch (e) {
       if (window.showToast) window.showToast("保存失败：" + e.message);
@@ -67,10 +84,10 @@
         badgeEl.textContent = "🟢 浏览器扩展已在线";
       } else if (st.listening) {
         badgeEl.className = "badge warn";
-        badgeEl.textContent = "🟡 桥接就绪 · 等待 Edge 扩展连接";
+        badgeEl.textContent = "🟡 桥接就绪 · 等待浏览器扩展连接";
       } else {
         badgeEl.className = "badge danger";
-        badgeEl.textContent = "🔴 桥接未监听";
+        badgeEl.textContent = st.lastError ? `🔴 ${st.lastError}` : "🔴 桥接未监听";
       }
     }
     if (tabCountEl) tabCountEl.textContent = st.connected ? `${st.tabCount || 0} 个标签页` : "--";
@@ -83,7 +100,7 @@
     if (tabsBox) {
       const tabs = Array.isArray(st.tabs) ? st.tabs : [];
       if (!st.connected) {
-        tabsBox.innerHTML = `<div class="muted">浏览器扩展尚未连接。点击上方「📂 打开扩展目录」，在 Edge 打开 <code>edge://extensions</code> → 开启「开发人员模式」→ 点击「加载解压缩的扩展」选中该目录即可秒连~</div>`;
+        tabsBox.innerHTML = `<div class="muted">浏览器扩展尚未连接。点击上方「📂 打开浏览器扩展目录」，在 Edge（<code>edge://extensions</code>）或 Chrome（<code>chrome://extensions</code>）开启「开发人员模式」→「加载解压缩的扩展」选中该目录即可秒连~</div>`;
       } else if (!tabs.length) {
         tabsBox.innerHTML = `<div class="muted">当前浏览器没有可见标签页。</div>`;
       } else {
@@ -94,7 +111,7 @@
               ${!t.allowed ? '<span class="badge danger" style="margin-right:5px;">隐私跳过</span>' : ""}
               ${escHtml(t.title || t.url)}
             </span>
-            <button type="button" class="btn sm" onclick="window.__senseTest('page', { tabId: ${Number(t.id)} })">直读此页</button>
+            <button type="button" class="btn sm" data-sense-action="read-tab" data-tab-id="${Number(t.id)}">直读此页</button>
           </div>
         `).join("");
       }
@@ -111,15 +128,34 @@
     box.innerHTML = items.map((item, idx) => `
       <span class="prog-tag">
         <span>${escHtml(item)}</span>
-        <button type="button" title="移除" onclick="window.__senseRemoveRule('${kind}', ${idx})">×</button>
+        <button type="button" title="移除" data-sense-action="remove-rule" data-field="${escHtml(kind)}" data-index="${idx}">×</button>
       </span>
     `).join("");
+  }
+
+  function bindDelegatedEvents(root) {
+    if (root._senseBound) return;
+    root._senseBound = true;
+    root.addEventListener("click", (ev) => {
+      const btn = ev.target.closest("[data-sense-action]");
+      if (!btn) return;
+      const action = btn.dataset.senseAction;
+      if (action === "read-tab") {
+        window.__senseTest("page", { tabId: Number(btn.dataset.tabId) });
+      } else if (action === "remove-rule") {
+        window.__senseRemoveRule(btn.dataset.field, Number(btn.dataset.index));
+      }
+    });
   }
 
   function renderSenseTab() {
     const root = document.getElementById("tab-sense");
     const ls = getLs();
     if (!root || !ls) return;
+    bindDelegatedEvents(root);
+
+    const prevOut = document.getElementById("sense-test-output");
+    if (prevOut && prevOut.textContent) lastPreviewText = prevOut.textContent;
 
     const extDir = senseStatus?.extensionDir || window.state?.meta?.browserExtensionDir || "";
 
@@ -128,7 +164,7 @@
         <div class="row between">
           <div>
             <div class="card-title">📡 原生实时感知 · Live Sense（零截图直读引擎）</div>
-            <div class="muted">直接读取本机浏览器 DOM / 登录态正文、运行中桌面软件 UIA 文本、资源管理器路径与选中文件、剪贴板，完全不靠截图。</div>
+            <div class="muted">直接读取本机 Edge / Chrome 网页登录态 DOM、运行中桌面软件 UIA 文本、资源管理器路径与选中文件、剪贴板，完全不靠截图。</div>
           </div>
           <button type="button" class="master-btn ${ls.enabled ? "on" : "off"}" onclick="window.__senseToggle('enabled')">
             ${ls.enabled ? "● 原生直读：已开启" : "○ 原生直读：已停用"}
@@ -143,12 +179,12 @@
         </div>
 
         <div class="row" style="gap:7px;">
-          <button type="button" class="btn primary sm" onclick="window.__senseOpenExtDir()">📂 打开 Edge 扩展目录</button>
+          <button type="button" class="btn primary sm" onclick="window.__senseOpenExtDir()">📂 打开浏览器扩展目录</button>
           <button type="button" class="btn sm" onclick="window.__senseCopyExtDir()">📋 复制扩展路径</button>
           <button type="button" class="btn sm" onclick="window.__senseRefresh()">🔄 刷新连接态</button>
           <button type="button" class="btn sm" onclick="window.__senseReset()">↺ 仅重置直读配置</button>
         </div>
-        <div class="muted" style="font-size:11.5px;">扩展目录：<code id="sense-ext-path">${escHtml(extDir)}</code></div>
+        <div class="muted" style="font-size:11.5px;">扩展目录（支持 Edge / Chrome / Chromium）：<code id="sense-ext-path">${escHtml(extDir)}</code></div>
       </div>
 
       <div class="card stack">
@@ -160,7 +196,7 @@
           <button type="button" class="btn sm" onclick="window.__senseTest('clipboard')">📋 试读剪贴板</button>
           <button type="button" class="btn sm" onclick="window.__senseTest('context')">✨ 试读一键综合上下文</button>
         </div>
-        <pre id="sense-test-output" style="margin:0;padding:10px;border-radius:9px;background:var(--panel-2);border:1px solid var(--border);max-height:240px;overflow:auto;font-size:11.5px;white-space:pre-wrap;word-break:break-word;">点击上方任意试读按钮，即可实时查看原生直读返回的纯数据结果。</pre>
+        <pre id="sense-test-output" style="margin:0;padding:10px;border-radius:9px;background:var(--panel-2);border:1px solid var(--border);max-height:240px;overflow:auto;font-size:11.5px;white-space:pre-wrap;word-break:break-word;">${escHtml(lastPreviewText)}</pre>
       </div>
 
       <div class="card stack">
@@ -185,7 +221,7 @@
         <div class="card-title">🌐 浏览器正文提取与 URL 策略精细定制</div>
 
         <div>
-          <div class="muted" style="margin-bottom:5px;">粘贴链接（URL）解析策略</div>
+          <div class="muted" style="margin-bottom:5px;">粘贴链接（URL）解析策略（单一真源控制）</div>
           <div class="seg-group">
             <button type="button" class="seg-btn ${ls.urlStrategy === "tab_first_fallback" ? "active" : ""}" onclick="window.__senseSet('urlStrategy', 'tab_first_fallback')">优先读已开标签页 → 否则常规检索</button>
             <button type="button" class="seg-btn ${ls.urlStrategy === "tab_only" ? "active" : ""}" onclick="window.__senseSet('urlStrategy', 'tab_only')">仅读已开标签页</button>
@@ -222,7 +258,6 @@
           <label class="row" style="cursor:pointer;"><input type="checkbox" ${ls.includeMeta ? "checked" : ""} onchange="window.__senseSet('includeMeta', this.checked)" /> 提取 Meta 作者/摘要</label>
           <label class="row" style="cursor:pointer;"><input type="checkbox" ${ls.includeFormDrafts ? "checked" : ""} onchange="window.__senseSet('includeFormDrafts', this.checked)" /> 提取输入框草稿（自动跳过密码框）</label>
           <label class="row" style="cursor:pointer;"><input type="checkbox" ${ls.skipIncognito ? "checked" : ""} onchange="window.__senseSet('skipIncognito', this.checked)" /> 跳过无痕/隐私窗口</label>
-          <label class="row" style="cursor:pointer;"><input type="checkbox" ${ls.allowSilentOpenTab ? "checked" : ""} onchange="window.__senseSet('allowSilentOpenTab', this.checked)" /> 允许未打开 URL 后台静默直读</label>
           <label class="row" style="cursor:pointer;"><input type="checkbox" ${ls.flashBadgeOnRead ? "checked" : ""} onchange="window.__senseSet('flashBadgeOnRead', this.checked)" /> 直读时扩展图标闪烁蓝色 READ 角标</label>
         </div>
       </div>
@@ -266,7 +301,7 @@
         </div>
 
         <div>
-          <div class="muted" style="margin-bottom:5px;">域名过滤规则（支持通配符如 <code>*bank*</code>、<code>*.example.com</code>）</div>
+          <div class="muted" style="margin-bottom:5px;">域名过滤规则（纯域名仅严格匹配主机名，支持通配符如 <code>*bank*</code>、<code>*.example.com</code>）</div>
           <div class="row" style="margin-bottom:6px;">
             <input type="text" id="sense-domain-input" placeholder="输入域名或通配符后点击添加..." style="flex:1;min-width:180px;padding:6px 9px;border-radius:8px;border:1px solid var(--border);background:var(--panel-2);color:var(--text);" />
             <button type="button" class="btn sm" onclick="window.__senseAddRule('domainRules', 'sense-domain-input')">+ 添加域名规则</button>
@@ -275,7 +310,7 @@
         </div>
 
         <div>
-          <div class="muted" style="margin-bottom:5px;">桌面进程黑名单（命中时跳过 UIA 文本直读）</div>
+          <div class="muted" style="margin-bottom:5px;">桌面进程黑名单（命中时直接跳过 UIA 树读取）</div>
           <div class="row" style="margin-bottom:6px;">
             <input type="text" id="sense-proc-input" placeholder="输入进程名如 KeePass、1Password..." style="flex:1;min-width:180px;padding:6px 9px;border-radius:8px;border:1px solid var(--border);background:var(--panel-2);color:var(--text);" />
             <button type="button" class="btn sm" onclick="window.__senseAddRule('processBlacklist', 'sense-proc-input')">+ 添加进程黑名单</button>
@@ -322,9 +357,10 @@
     const val = String(el?.value || "").trim();
     if (!ls || !val) return;
     const list = Array.isArray(ls[field]) ? [...ls[field]] : [];
-    if (!list.includes(val)) list.push(val);
+    const exists = list.some((item) => String(item).toLowerCase() === val.toLowerCase());
+    if (!exists) list.push(val);
     el.value = "";
-    saveLiveSensePatch({ [field]: list }, `已添加规则：${val}`);
+    saveLiveSensePatch({ [field]: list }, exists ? `规则已存在：${val}` : `已添加规则：${val}`);
   };
 
   window.__senseRemoveRule = (field, idx) => {
@@ -350,7 +386,7 @@
     if (!p) return;
     try {
       await navigator.clipboard.writeText(p);
-      if (window.showToast) window.showToast("已复制扩展目录路径，可直接在 Edge 加载扩展");
+      if (window.showToast) window.showToast("已复制扩展目录路径，可直接在浏览器加载扩展");
     } catch {
       if (window.showToast) window.showToast("复制失败，请手动复制路径");
     }
@@ -370,10 +406,7 @@
   window.__senseRotateToken = async () => {
     try {
       const res = await window.api("/api/sense/rotate-token", { method: "POST", body: JSON.stringify({}) });
-      if (res?.config) {
-        window.state.config = res.config;
-        window.draft = structuredClone(res.config);
-      }
+      if (res?.config?.liveSense) syncLiveSenseOnly(res.config.liveSense);
       renderSenseTab();
       if (window.showToast) window.showToast("已生成新的桥接 Token");
     } catch (e) {
@@ -384,10 +417,7 @@
   window.__senseReset = async () => {
     try {
       const res = await window.api("/api/sense/reset", { method: "POST", body: JSON.stringify({}) });
-      if (res?.config) {
-        window.state.config = res.config;
-        window.draft = structuredClone(res.config);
-      }
+      if (res?.config?.liveSense) syncLiveSenseOnly(res.config.liveSense);
       if (res?.senseStatus) senseStatus = res.senseStatus;
       renderSenseTab();
       if (window.showToast) window.showToast("原生直读配置已恢复默认");
@@ -398,15 +428,18 @@
 
   window.__senseTest = async (kind, extra = {}) => {
     const out = document.getElementById("sense-test-output");
-    if (out) out.textContent = `正在实时直读 (${kind})...`;
+    lastPreviewText = `正在实时直读 (${kind})...`;
+    if (out) out.textContent = lastPreviewText;
     try {
       const res = await window.api("/api/sense/test", {
         method: "POST",
         body: JSON.stringify({ kind, ...extra })
       });
-      if (out) out.textContent = JSON.stringify(res?.result ?? res, null, 2);
+      lastPreviewText = JSON.stringify(res?.result ?? res, null, 2);
+      if (out) out.textContent = lastPreviewText;
     } catch (e) {
-      if (out) out.textContent = `试读出错：${e.message}`;
+      lastPreviewText = `试读出错：${e.message}`;
+      if (out) out.textContent = lastPreviewText;
     }
   };
 
