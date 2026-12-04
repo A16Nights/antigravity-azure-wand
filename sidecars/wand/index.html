@@ -488,6 +488,7 @@
 
   <nav class="tabs">
     <button type="button" class="tab tab-btn active" data-tab="overview" onclick="switchTab('overview')">✦ 概览与快控</button>
+    <button type="button" class="tab tab-btn" data-tab="sense" onclick="switchTab('sense')">📡 原生直读</button>
     <button type="button" class="tab tab-btn" data-tab="independent" onclick="switchTab('independent')">🪄 独立输入 · AI 光标</button>
     <button type="button" class="tab tab-btn" data-tab="visual" onclick="switchTab('visual')">🎨 浮窗与标签定制</button>
     <button type="button" class="tab tab-btn" data-tab="channel" onclick="switchTab('channel')">🌐 桌面与浏览器</button>
@@ -496,6 +497,9 @@
   </nav>
 
   <main>
+    <!-- TAB: 原生实时感知 (Live Sense) -->
+    <section id="tab-sense" class="view stack hidden"></section>
+
     <!-- TAB 1: 概览与快控 -->
     <section id="tab-overview" class="view stack">
       <div class="status-grid" id="status-grid">
@@ -989,10 +993,11 @@
 
   <div class="toast" id="toast"></div>
 
+  <script src="/sense-tab.js"></script>
   <script>
     const TOKEN = new URLSearchParams(location.search).get("token") || "";
-    let state = null;
-    let draft = null;
+    var state = null;
+    var draft = null;
     let dirty = false;
 
     function esc(s) {
@@ -1020,6 +1025,9 @@
     function switchTab(id) {
       document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === id));
       document.querySelectorAll(".view").forEach((v) => v.classList.toggle("hidden", v.id !== "tab-" + id));
+      if (id === "sense" && typeof window.renderLiveSenseTab === "function") {
+        window.renderLiveSenseTab();
+      }
     }
 
     function markDirty(flag) {
@@ -1757,6 +1765,7 @@
         state = await api("/api/state");
         draft = structuredClone(state.config);
         fillFormFromDraft();
+        if (typeof window.renderLiveSenseTab === "function") window.renderLiveSenseTab();
         loadWindows();
       } catch (e) {
         showToast("加载状态失败：" + e.message);

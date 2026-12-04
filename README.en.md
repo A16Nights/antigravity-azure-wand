@@ -17,7 +17,7 @@
 </p>
 
 <p>
-  <strong>Azure Wand — Windows Desktop &amp; Web Automation · Low-Intrusion Windows Desktop & Web Automation · 15-State Independent AI Cursor · Custom Pack Gallery & Importer · 4 Glass Overlay Themes</strong>
+  <strong>Azure Wand — Windows Desktop &amp; Web Automation · Zero-Screenshot Live Sense Native Reader · 15-State Independent AI Cursor · Custom Pack Gallery & Importer · 4 Glass Overlay Themes</strong>
 </p>
 
 <p>
@@ -26,7 +26,7 @@
 
 </div>
 
-A low-intrusion Windows desktop & web visual automation plugin for **Google Antigravity** (3 dedicated MCP servers + left/right sidebar control console). It prioritizes **background UI Automation, window messages, and browser CDP** without stealing your physical mouse or keyboard focus, featuring a click-through **15-state animated AI cursor**, **4 Azure glass thinking overlay themes**, **customizable cursor tag**, and instant hardware-level `Esc` / `Ctrl+Alt+Q` stop controls.
+A low-intrusion Windows desktop & web visual automation plugin for **Google Antigravity** (4 dedicated MCP servers + left/right sidebar control console). Features **Live Sense** zero-screenshot native reading (Edge/Chrome logged-in DOM via local extension bridge, Windows UIA app text, File Explorer paths & selections, and clipboard) alongside **background UI Automation, window messages, and browser CDP** without stealing your physical mouse or keyboard focus, plus a click-through **15-state animated AI cursor**, **4 Azure glass thinking overlay themes**, and instant hardware-level `Esc` / `Ctrl+Alt+Q` stop controls.
 
 <table>
 <tr>
@@ -57,6 +57,11 @@ Includes 4 Azure glass progress overlay themes and dynamic-width gradient pointe
   <img src="assets/readme/sec-features-en-light.svg" alt="Features Overview" width="100%">
 </picture>
 </h2>
+
+### 0. Live Sense — Zero-Screenshot Native Data Reader (`azure-wand-sense`)
+- **Browser Live Bridge (Local Edge/Chrome MV3 Extension)**: Pure `127.0.0.1` loopback communication with zero external traffic. Matches open browser tabs in milliseconds to read logged-in page content, selected text, Markdown tables, links, and metadata, with an optional background silent-open-and-close mode for unopened URLs.
+- **Desktop Apps, Explorer & Clipboard**: Directly extracts Windows UIA text from foreground/target apps, active File Explorer folder paths & selected files, and clipboard text — or combines them on demand via `live_sense_context`.
+- **Deeply Customizable Console**: Dedicated `📡 Live Sense` tab exposing per-channel toggles, extraction modes, character/depth sliders, domain & process allow/block lists, automatic secret redaction, local port/token controls, and one-click live test previews.
 
 ### 1. Independent Input & 15-State Animated AI Cursor (`azure-wand-independent`)
 - **Zero-Steal Execution**: Targets windows by `hwnd` through UI Automation and window messages so you can keep typing, scrolling, and using your real mouse undisturbed.

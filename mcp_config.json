@@ -12,6 +12,12 @@
         "./mcp-independent.mjs"
       ]
     },
+    "azure-wand-sense": {
+      "command": "node",
+      "args": [
+        "./mcp-sense.mjs"
+      ]
+    },
     "azure-wand-nav": {
       "command": "node",
       "args": [

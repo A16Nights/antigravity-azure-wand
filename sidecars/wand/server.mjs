@@ -2,8 +2,16 @@ import fs from "node:fs";
 import path from "node:path";
 import http from "node:http";
 import crypto from "node:crypto";
+import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { WandStore } from "../../lib/wand-store.mjs";
+import { LiveSenseBridge } from "../../lib/live-sense-bridge.mjs";
+import {
+  readDesktopWindowText,
+  readExplorerContext,
+  readClipboardText,
+  listActiveApps
+} from "../../lib/live-sense-desktop.mjs";
 import { checkGithubUpdate } from "../../lib/update-checker.mjs";
 import {
   isLeftSidebarEnabled,
@@ -21,9 +29,12 @@ import { WAND_ONBOARDING_GUIDE } from "./onboarding-guide.mjs";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = path.resolve(__dirname, "..", "..");
 const HTML_PATH = path.join(__dirname, "index.html");
+const SENSE_TAB_JS_PATH = path.join(__dirname, "sense-tab.js");
 const PLUGIN_ID = "azure-wand";
 const store = new WandStore();
 store.ensureInitialized();
+const senseBridge = new LiveSenseBridge(() => store.readConfig().liveSense);
+senseBridge.reconfigure().catch(() => {});
 
 const PORT = parseInt(
   process.env.ANTIGRAVITY_SIDECAR_WEB_PORT || process.env.PORT || "18799",
@@ -141,6 +152,13 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (req.method === "GET" && pathname === "/sense-tab.js") {
+    const js = fs.readFileSync(SENSE_TAB_JS_PATH, "utf8");
+    res.writeHead(200, { "Content-Type": "application/javascript; charset=utf-8", "Cache-Control": "no-store" });
+    res.end(js);
+    return;
+  }
+
   if (pathname.startsWith("/api/")) {
     if (!checkAuth(req, url)) {
       sendJson(res, 401, { ok: false, error: "Unauthorized" });
@@ -190,7 +208,8 @@ const server = http.createServer(async (req, res) => {
       if (req.method === "POST" && pathname === "/api/config") {
         const body = await readBody(req);
         const config = store.updateConfig(body);
-        sendJson(res, 200, { ok: true, config });
+        await senseBridge.reconfigure();
+        sendJson(res, 200, { ok: true, config, senseStatus: senseBridge.getStatus() });
         return;
       }
       if (req.method === "POST" && pathname === "/api/preset") {
@@ -201,7 +220,67 @@ const server = http.createServer(async (req, res) => {
       }
       if (req.method === "POST" && pathname === "/api/reset") {
         const config = store.resetConfig();
+        await senseBridge.reconfigure();
+        sendJson(res, 200, { ok: true, config, senseStatus: senseBridge.getStatus() });
+        return;
+      }
+      if (req.method === "GET" && pathname === "/api/sense/status") {
+        sendJson(res, 200, {
+          ...senseBridge.getStatus(),
+          extensionDir: path.join(PLUGIN_ROOT, "browser-extension")
+        });
+        return;
+      }
+      if (req.method === "POST" && pathname === "/api/sense/rotate-token") {
+        const config = store.rotateLiveSenseToken();
         sendJson(res, 200, { ok: true, config });
+        return;
+      }
+      if (req.method === "POST" && pathname === "/api/sense/reset") {
+        const config = store.resetLiveSenseConfig();
+        await senseBridge.reconfigure();
+        sendJson(res, 200, { ok: true, config, senseStatus: senseBridge.getStatus() });
+        return;
+      }
+      if (req.method === "POST" && pathname === "/api/sense/open-ext-dir") {
+        const extDir = path.join(PLUGIN_ROOT, "browser-extension");
+        if (process.platform === "win32") {
+          spawn("explorer.exe", [extDir], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+        }
+        sendJson(res, 200, { ok: true, extensionDir: extDir });
+        return;
+      }
+      if (req.method === "POST" && pathname === "/api/sense/test") {
+        const body = await readBody(req);
+        const kind = String(body.kind || "page");
+        const ls = store.readConfig().liveSense;
+        let result;
+        if (kind === "page") {
+          result = await senseBridge.requestReadPage({ url: body.url, tabId: body.tabId }, ls);
+        } else if (kind === "foreground") {
+          result = await readDesktopWindowText({ foregroundOnly: true }, ls);
+        } else if (kind === "window") {
+          result = await readDesktopWindowText({ hwnd: body.hwnd, title: body.title, processName: body.processName }, ls);
+        } else if (kind === "explorer") {
+          result = await readExplorerContext(ls);
+        } else if (kind === "clipboard") {
+          result = await readClipboardText(ls);
+        } else if (kind === "processes") {
+          result = await listActiveApps(ls);
+        } else if (kind === "context") {
+          const [browserStatus, explorer, foreground] = await Promise.all([
+            Promise.resolve(senseBridge.getStatus()),
+            ls.explorerEnabled && ls.contextIncludeExplorer ? readExplorerContext(ls) : Promise.resolve({ skipped: true }),
+            ls.desktopUiaEnabled && ls.contextIncludeForegroundText ? readDesktopWindowText({ foregroundOnly: true }, ls) : Promise.resolve({ skipped: true })
+          ]);
+          const browserActivePage = ls.browserBridgeEnabled && ls.contextIncludeBrowser && ls.contextIncludeBrowserBody && browserStatus.connected
+            ? await senseBridge.requestReadPage({ maxChars: ls.contextBrowserBodyMaxChars }, ls)
+            : { skipped: true };
+          result = { ok: true, browserStatus, browserActivePage, explorer, foreground };
+        } else {
+          result = { ok: false, error: `未知测试类型: ${kind}` };
+        }
+        sendJson(res, 200, { ok: true, kind, result });
         return;
       }
       if (req.method === "POST" && pathname === "/api/preview") {

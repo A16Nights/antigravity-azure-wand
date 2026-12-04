@@ -1,13 +1,15 @@
 ---
 name: azure-wand
-description: 苍蓝魔杖（Azure Wand）— Windows 桌面与网页低打扰可视化操控插件：提供 26 项 Windows UIA / OCR / 后台网页 CDP 工具 + 独立输入 15 状态动态 AI 光标（strict 不动真实鼠标、不抢焦点），支持 4 套苍蓝玻璃思考浮窗、自定义鼠标标签、Esc / Ctrl+Alt+Q 急停与高度可定制的苍蓝侧栏控制台。当用户需要查看或操控 Windows 桌面软件、识别屏幕文字、后台操作网页、调教独立 AI 光标或打开苍蓝魔杖控制面板时使用。
+description: 苍蓝魔杖（Azure Wand）— Windows 桌面与网页低打扰可视化操控插件：内置原生实时感知直读引擎（零截图直读 Edge/Chrome 登录态网页 DOM、桌面软件 UIA 文本、资源管理器路径与选中文件、剪贴板，全开关高度客制化）、26 项 Windows UIA / OCR / 后台网页 CDP 工具 + 独立输入 15 状态动态 AI 光标（strict 不动真实鼠标、不抢焦点），支持 4 套苍蓝玻璃思考浮窗、自定义鼠标标签、Esc / Ctrl+Alt+Q 急停与高度可定制的苍蓝侧栏控制台。当用户需要直读当前浏览器页面或桌面程序数据、操控 Windows 桌面软件、识别屏幕文字、调教独立 AI 光标或打开苍蓝魔杖控制面板时使用。
 ---
 
 # 苍蓝魔杖（Azure Wand）
 
 ## 核心通道选择指南
 
-1. **完全不抢鼠标与焦点 + 独立 15 状态 AI 光标（`independent_input`）**：
+1. **原生实时感知直读（`azure-wand-sense` · 零截图首选）**：
+   - 当用户粘贴网页链接、询问当前正在浏览的网页内容、或想让你了解正在运行的桌面软件/资源管理器选中文件/剪贴板时，优先调用 `live_sense_read_page`、`live_sense_browser_tabs`、`live_sense_read_app`、`live_sense_context`，毫秒级零截图直读真实数据（含浏览器登录态正文与划选文字）。
+2. **完全不抢鼠标与焦点 + 独立 15 状态 AI 光标（`independent_input`）**：
    - 先调 `independent_input({ action: "status" })` 确认未暂停（`Ctrl+Alt+Q` 全局急停），再 `windows` 获取目标 `hwnd`，随后用 `click` / `type` / `key` / `scroll` / `drag` 向该 `hwnd` 投递 UIA / 窗口消息。
    - 严格禁止动用真实鼠标与抢焦点；AI 光标在屏幕置顶穿透显示并按操作在 15 个状态间自动切换。
 2. **26 项综合桌面与网页操控工具（`windows_computer_use_*`）**：

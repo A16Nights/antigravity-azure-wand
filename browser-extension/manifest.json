@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "苍蓝魔杖 · 原生直读桥 (Azure Wand Live Sense)",
+  "version": "1.0.0",
+  "description": "纯本地零外传浏览器桥接扩展：将 Edge/Chrome 已开标签页与页面正文、划选文本、表格通过 127.0.0.1 实时提供给苍蓝魔杖。",
+  "permissions": [
+    "tabs",
+    "scripting",
+    "storage",
+    "alarms"
+  ],
+  "host_permissions": [
+    "<all_urls>",
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "苍蓝魔杖 · 原生直读桥"
+  }
+}

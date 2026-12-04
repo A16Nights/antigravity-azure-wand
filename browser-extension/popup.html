@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>苍蓝魔杖 · 原生直读桥</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      width: 310px;
+      padding: 14px;
+      background: #0f1629;
+      color: #eef2fa;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+      font-size: 12.5px;
+    }
+    .head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+    .title { font-weight: 700; font-size: 13.5px; color: #7dd3fc; }
+    .pill {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      background: rgba(148, 163, 184, 0.16);
+      color: #94a3b8;
+    }
+    .pill.ok { background: rgba(16, 185, 129, 0.18); color: #34d399; }
+    .pill.err { background: rgba(251, 113, 133, 0.18); color: #fb7185; }
+    .card {
+      background: #172038;
+      border: 1px solid #263455;
+      border-radius: 10px;
+      padding: 10px;
+      margin-bottom: 10px;
+    }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+    .row:last-child { margin-bottom: 0; }
+    label { color: #94a3b8; font-size: 11.5px; display: block; margin-bottom: 4px; }
+    input[type="number"], input[type="text"] {
+      width: 100%;
+      padding: 6px 8px;
+      border-radius: 7px;
+      border: 1px solid #304166;
+      background: #0c1222;
+      color: #eef2fa;
+      font-size: 12px;
+    }
+    .btn {
+      width: 100%;
+      padding: 7px 10px;
+      border-radius: 8px;
+      border: 1px solid #38bdf8;
+      background: linear-gradient(135deg, #0ea5e9, #6366f1);
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn:hover { filter: brightness(1.08); }
+    .meta { font-size: 11px; color: #94a3b8; margin-top: 6px; word-break: break-all; }
+  </style>
+</head>
+<body>
+  <div class="head">
+    <div class="title">🪄 苍蓝魔杖 · 原生直读桥</div>
+    <span id="statusPill" class="pill">检测中</span>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <span>启用浏览器实时直读</span>
+      <input type="checkbox" id="enabledChk" checked />
+    </div>
+    <div class="meta" id="syncInfo">已同步标签页：-</div>
+  </div>
+
+  <div class="card">
+    <div style="margin-bottom:8px;">
+      <label for="portInput">本机桥接端口 (127.0.0.1)</label>
+      <input type="number" id="portInput" min="1024" max="65535" value="18876" />
+    </div>
+    <div>
+      <label for="tokenInput">鉴权 Token（若魔杖未开启鉴权可留空）</label>
+      <input type="text" id="tokenInput" placeholder="可选：粘贴魔杖面板里的 Token" />
+    </div>
+  </div>
+
+  <button id="saveBtn" class="btn">保存并立即重连</button>
+  <div class="meta" id="errText"></div>
+  <script src="popup.js"></script>
+</body>
+</html>

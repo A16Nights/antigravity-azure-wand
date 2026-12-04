@@ -11,6 +11,8 @@
     "ocr",
     "cdp",
     "desktop-automation",
+    "live-sense",
+    "browser-extension",
     "cursor",
     "azure-suite"
   ],
