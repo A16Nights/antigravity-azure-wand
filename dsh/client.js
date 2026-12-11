@@ -1,202 +1,276 @@
-const module = { exports: {} }; const exports = module.exports; Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
+/**
+ * dsh-azure-wand — browser half (DSH web client plugin).
+ *
+ * 独立苍蓝魔杖可视化控制台页面 + 左侧边栏入口 + 右侧边栏「苍蓝魔杖」标签页 + 插件配置页。
+ * 采用与 DSH 真实前端协议完全一致的 window.__ModuleLoader__ + React + ctx.slots 手写 bundle，零构建步骤。
+ */
+window.__ModuleLoader__.load({
+  id: "dsh-azure-wand",
+  factory: (require) => {
+    const module = { exports: {} };
+    const exports = module.exports;
+    Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
+    const React = require("react");
+    const h = React.createElement;
+    const { useState, useEffect, useCallback } = React;
 
-const PLUGIN_NAME = "dsh-azure-wand";
-const PLUGIN_VERSION = "1.6.0";
-const LABEL = () => "苍蓝魔杖";
-const DEFAULT_PREFS = { showInSidebar: true, showInRightSidebar: true };
-const UI_STATE_ENDPOINT = "/api/azure-wand/ui-state";
+    const NS = "dsh-azure-wand";
+    const PANEL_KEY = "azure-wand-console";
+    const API = "/api/azure-wand/ui-state";
+    const DEFAULT_URL = "http://127.0.0.1:39782/";
 
-let prefs = { ...DEFAULT_PREFS };
-let lastState = { running: false, url: "", port: 0, dataDir: "" };
-let consoleUrl = "";
+    const inject = ["slots"];
 
-function buildConsoleUrl(state) {
-  if (state?.url) return state.url;
-  if (state?.port) return `http://127.0.0.1:${state.port}/`;
-  return "";
-}
+    const CSS = `
+.__azw_root{display:flex;flex-direction:column;width:100%;height:100%;min-height:0;background:#070d1d;color:#dfe8ff}
+.__azw_bar{display:flex;align-items:center;gap:8px;padding:6px 12px;border-bottom:1px solid rgba(56,189,248,.22);background:rgba(10,18,38,.92);font-size:13px}
+.__azw_title{display:flex;align-items:center;gap:6px;font-weight:600;color:#bae6fd}
+.__azw_spacer{flex:1}
+.__azw_btn{padding:3px 10px;border-radius:6px;border:1px solid rgba(56,189,248,.28);background:rgba(18,38,76,.55);color:#bae6fd;font-size:12px;cursor:pointer;transition:transform .15s ease,box-shadow .15s ease,background .15s ease}
+.__azw_btn:hover{transform:translateY(-1px);box-shadow:0 0 10px rgba(56,189,248,.4);background:rgba(28,58,112,.68)}
+.__azw_toggle{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#bae6fd;cursor:pointer;user-select:none;transition:color .15s ease}
+.__azw_toggle:hover{color:#fff}
+.__azw_frame{flex:1;width:100%;border:0;min-height:0;background:#070d1d}
+.__azw_status{padding:24px;font-size:13px;color:#8fa8cc}
+.__azw_card{padding:16px 20px;border:1px solid rgba(56,189,248,.22);border-radius:12px;background:rgba(14,24,48,.65);margin-bottom:12px;max-width:640px}
+.__azw_card h3{margin:0 0 10px;font-size:15px;color:#bae6fd}
+.__azw_row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;font-size:13px}
+.__azw_muted{font-size:12px;color:#8fa8cc;word-break:break-all}
+.__azw_config{padding:20px;max-width:720px}
+.__azw_switch{position:relative;width:38px;height:20px;border-radius:10px;border:1px solid rgba(56,189,248,.32);background:rgba(30,45,82,.65);cursor:pointer;transition:background .15s ease,box-shadow .15s ease}
+.__azw_switch::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#8fa8cc;transition:left .15s ease,background .15s ease}
+.__azw_switch.on{background:rgba(56,189,248,.65);box-shadow:0 0 8px rgba(56,189,248,.45)}
+.__azw_switch.on::after{left:20px;background:#fff}
+.__azw_err{font-size:12px;color:#ff9a9a}
+`;
 
-function postJson(url, body) {
-  return fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body || {})
-  }).then((r) => r.json());
-}
+    function Icon({ size = 16 }) {
+      return h("svg", {
+        width: size, height: size, viewBox: "0 0 24 24", fill: "none",
+        stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true,
+      },
+        h("path", { d: "M15 4V2m0 14v-2M8 9h2m10 0h2m-4.2-3.8 1.4-1.4m-8.4 8.4L3 21l2.8-2.8" }),
+        h("path", { d: "M15 9l-9 9" }),
+        h("circle", { cx: 15, cy: 9, r: 2 }));
+    }
 
-function getJson(url) {
-  return fetch(url).then((r) => r.json());
-}
+    async function fetchState(ensure = false) {
+      const res = await fetch(`${API}${ensure ? "?ensure=1" : ""}`, { cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    }
 
-function openConsoleWindow() {
-  const target = consoleUrl || lastState.url || (lastState.port ? `http://127.0.0.1:${lastState.port}/` : "");
-  if (target) {
-    try {
-      window.open(target, "_blank");
-      return;
-    } catch {}
-  }
-  refreshState(true);
-}
+    async function postState(patch) {
+      const res = await fetch(API, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    }
 
-function refreshState(ensure) {
-  const sep = UI_STATE_ENDPOINT.includes("?") ? "&" : "?";
-  return getJson(`${UI_STATE_ENDPOINT}${ensure ? `${sep}ensure=1` : ""}`)
-    .then((data) => {
-      if (!data || data.ok !== true) return data;
-      prefs = {
-        showInSidebar: typeof data.showInSidebar === "boolean" ? data.showInSidebar : prefs.showInSidebar,
-        showInRightSidebar:
-          typeof data.showInRightSidebar === "boolean" ? data.showInRightSidebar : prefs.showInRightSidebar
+    function WandConsolePage({ prefs, onToggleSidebar }) {
+      const [state, setState] = useState(null);
+      const [error, setError] = useState(null);
+      const [loading, setLoading] = useState(true);
+      const [reloadKey, setReloadKey] = useState(0);
+
+      useEffect(() => {
+        let alive = true;
+        setLoading(true);
+        setError(null);
+        fetchState(true)
+          .then((s) => { if (alive) setState(s); })
+          .catch((e) => { if (alive) setError(e.message); })
+          .finally(() => { if (alive) setLoading(false); });
+        return () => { alive = false; };
+      }, [reloadKey]);
+
+      const url = state?.url || (error ? DEFAULT_URL : null);
+      return h("div", { className: "__azw_root" },
+        h("div", { className: "__azw_bar" },
+          h("span", { className: "__azw_title" }, h(Icon, { size: 15 }), " 苍蓝魔杖控制台"),
+          state?.running && h("span", { className: "__azw_muted" }, `● 端口 ${state.port}`),
+          h("span", { className: "__azw_spacer" }),
+          prefs && h("label", { className: "__azw_toggle", onClick: onToggleSidebar },
+            h("span", { className: `__azw_switch${prefs.showInSidebar ? " on" : ""}` }),
+            "左侧栏显示"),
+          h("button", { type: "button", className: "__azw_btn", onClick: () => setReloadKey((k) => k + 1) }, "刷新"),
+          url && h("button", {
+            type: "button", className: "__azw_btn",
+            onClick: () => window.open(url, "_blank", "noopener"),
+          }, "新窗口打开"),
+        ),
+        loading && h("div", { className: "__azw_status" }, "正在拉起独立苍蓝魔杖控制台…"),
+        error && !loading && h("div", { className: "__azw_status" },
+          h("div", { className: "__azw_err" }, `启动失败：${error}`),
+          h("button", { type: "button", className: "__azw_btn", onClick: () => setReloadKey((k) => k + 1) }, "重试"),
+        ),
+        url && h("iframe", { key: reloadKey, className: "__azw_frame", src: url, title: "苍蓝魔杖控制台", allow: "clipboard-write" }),
+      );
+    }
+
+    function SidebarEntry(props) {
+      return h(Icon, { size: (props && props.size) || 18 });
+    }
+
+    function RightSidebarTitle() {
+      return h("span", { style: { display: "inline-flex", alignItems: "center", gap: "6px" } }, h(Icon, { size: 15 }), "苍蓝魔杖");
+    }
+
+    function ConfigPage({ prefs, onChange, dataDir }) {
+      const [openErr, setOpenErr] = useState(null);
+      const [, force] = useState(0);
+      const toggle = (field) => { onChange({ [field]: !prefs[field] }); force((n) => n + 1); };
+      const openConsole = useCallback(() => {
+        setOpenErr(null);
+        fetchState(true)
+          .then((s) => { if (s.url) window.open(s.url, "_blank", "noopener"); else throw new Error(s.error || "无可用地址"); })
+          .catch((e) => setOpenErr(e.message));
+      }, []);
+
+      const Row = ({ title, desc, field }) =>
+        h("div", { className: "__azw_row" },
+          h("div", null, h("div", null, title), h("div", { className: "__azw_muted" }, desc)),
+          h("span", {
+            className: `__azw_switch${prefs[field] ? " on" : ""}`, role: "switch", "aria-checked": prefs[field],
+            onClick: () => toggle(field),
+          }));
+
+      return h("div", { className: "__azw_config" },
+        h("div", { className: "__azw_card" },
+          h("h3", null, "苍蓝魔杖 · 入口设置"),
+          h(Row, { title: "在左侧边栏显示苍蓝魔杖", desc: "关闭后立即从左侧边栏移除，无需重启 DSH", field: "showInSidebar" }),
+          h(Row, { title: "在右侧边栏显示苍蓝魔杖", desc: "在右侧工具栏注册「苍蓝魔杖」标签页，关闭后立即移除", field: "showInRightSidebar" })),
+        h("div", { className: "__azw_card" },
+          h("h3", null, "苍蓝魔杖独立控制台"),
+          h("div", { className: "__azw_row" },
+            h("span", { className: "__azw_muted" }, "实时调教 15 状态动态 AI 光标、玻璃思考浮窗、零截图直读开关与急停热键"),
+            h("button", { type: "button", className: "__azw_btn", onClick: openConsole }, "新窗口打开控制台")),
+          openErr && h("div", { className: "__azw_err" }, `启动失败：${openErr}`),
+          h("div", { className: "__azw_muted", style: { marginTop: 8 } }, `配置目录：${dataDir || "（未获取）"}`)),
+      );
+    }
+
+    function apply(ctx) {
+      injectStyle();
+      const prefsRef = { current: { showInSidebar: true, showInRightSidebar: true } };
+      const dataDirRef = { current: null };
+      let rightTabsSvc = null;
+
+      const applyPrefs = (next) => {
+        prefsRef.current = { ...prefsRef.current, ...next };
+        syncSidebar();
+        syncRightSidebar();
+        postState(next).catch(() => {});
       };
-      lastState = {
-        running: Boolean(data.running),
-        url: String(data.url || ""),
-        port: Number(data.port) || 0,
-        dataDir: String(data.dataDir || "")
+
+      let sidebarDisposer = null;
+      const syncSidebar = () => {
+        if (prefsRef.current.showInSidebar && !sidebarDisposer) {
+          sidebarDisposer = ctx.slots.inject("sidebar.panellist", () =>
+            ctx.slots.register({ name: "sidebar.panellist", id: PANEL_KEY, order: 37, label: () => "苍蓝魔杖" }, SidebarEntry));
+        } else if (!prefsRef.current.showInSidebar && sidebarDisposer) {
+          try { sidebarDisposer(); } catch {}
+          sidebarDisposer = null;
+        }
       };
-      consoleUrl = buildConsoleUrl(lastState);
-      return data;
-    })
-    .catch(() => null);
-}
 
-function updatePrefs(patch) {
-  prefs = { ...prefs, ...patch };
-  return postJson(UI_STATE_ENDPOINT, patch).catch(() => null);
-}
+      const renderConsole = () =>
+        h(WandConsolePage, { prefs: prefsRef.current, onToggleSidebar: () => applyPrefs({ showInSidebar: !prefsRef.current.showInSidebar }) });
 
-function h(tag, attrs, children) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs || {})) {
-    if (k === "class") el.className = v;
-    else if (k === "style") el.setAttribute("style", v);
-    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
-    else if (v !== undefined && v !== null) el.setAttribute(k, String(v));
-  }
-  for (const child of [].concat(children || [])) {
-    if (child === null || child === undefined) continue;
-    el.append(typeof child === "string" ? document.createTextNode(child) : child);
-  }
-  return el;
-}
+      let rightTabDisposer = null;
+      let rightPaneDisposer = null;
+      let rightTitleDisposer = null;
+      const disposeRight = () => {
+        for (const fn of [rightTabDisposer, rightPaneDisposer, rightTitleDisposer]) {
+          try { fn?.(); } catch {}
+        }
+        rightTabDisposer = rightPaneDisposer = rightTitleDisposer = null;
+      };
+      const syncRightSidebar = () => {
+        if (prefsRef.current.showInRightSidebar) {
+          if (!rightPaneDisposer) {
+            rightPaneDisposer = ctx.slots.inject("sidebar.right.pane.tab", () =>
+              ctx.slots.register({ name: "sidebar.right.pane.tab", key: PANEL_KEY }, renderConsole));
+          }
+          if (!rightTitleDisposer) {
+            rightTitleDisposer = ctx.slots.inject("sidebar.right.pane.tab.title", () =>
+              ctx.slots.register({ name: "sidebar.right.pane.tab.title", key: PANEL_KEY }, RightSidebarTitle));
+          }
+          if (!rightTabDisposer && rightTabsSvc && typeof rightTabsSvc.register === "function") {
+            try {
+              const d = rightTabsSvc.register({
+                id: PANEL_KEY,
+                kind: "azure-wand",
+                priority: "extension",
+                title: () => "苍蓝魔杖",
+                guide: [{
+                  id: PANEL_KEY,
+                  order: 46,
+                  title: () => "苍蓝魔杖",
+                  description: () => "Windows 桌面与网页操控、零截图直读感知与 15 状态动态 AI 光标控制台",
+                  icon: SidebarEntry,
+                }],
+              });
+              rightTabDisposer = typeof d === "function" ? d : () => {};
+            } catch {}
+          }
+        } else {
+          disposeRight();
+        }
+      };
 
-const BAR_STYLE = "display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid rgba(148,163,184,.25);";
-const FRAME_STYLE = "flex:1;width:100%;border:0;background:transparent;";
+      if (typeof ctx.inject === "function") {
+        try {
+          ctx.inject(["sidebarRightTabs"], (subCtx) => {
+            rightTabsSvc = typeof subCtx?.get === "function" ? subCtx.get("sidebarRightTabs") : subCtx?.sidebarRightTabs;
+            syncRightSidebar();
+            if (typeof subCtx?.effect === "function") subCtx.effect(() => () => { rightTabsSvc = null; disposeRight(); });
+          });
+        } catch {}
+      }
 
-function renderConsolePage(el) {
-  el.innerHTML = "";
-  el.style.display = "flex";
-  el.style.flexDirection = "column";
-  el.style.height = "100%";
-  const statusDot = h("span", { style: "width:8px;height:8px;border-radius:50%;background:#64748b;display:inline-block;" });
-  const statusText = h("span", { style: "font-size:12px;color:#94a3b8;" }, "检查中…");
-  const frame = h("iframe", { style: FRAME_STYLE, title: "Azure Wand Console" });
-  const syncStatus = () => {
-    const running = Boolean(lastState.running);
-    statusDot.style.background = running ? "#38bdf8" : "#64748b";
-    statusText.textContent = running ? `运行中 · 端口 ${lastState.port}` : "未运行";
-    const url = buildConsoleUrl(lastState);
-    if (url && frame.getAttribute("src") !== url) frame.setAttribute("src", url);
-  };
-  const bar = h(
-    "div",
-    { style: BAR_STYLE },
-    [
-      h("span", { style: "font-size:16px;", title: "Azure Wand" }, "🪄"),
-      h("strong", { style: "font-size:13px;" }, "苍蓝魔杖控制台"),
-      statusDot,
-      statusText,
-      h(
-        "button",
-        {
-          style: "margin-left:auto;font-size:12px;padding:2px 8px;cursor:pointer;",
-          onclick: () => refreshState(true).then(syncStatus)
-        },
-        "刷新"
-      ),
-      h("button", { style: "font-size:12px;padding:2px 8px;cursor:pointer;", onclick: openConsoleWindow }, "新窗口打开")
-    ]
-  );
-  el.append(bar, frame);
-  syncStatus();
-  refreshState(true).then(syncStatus);
-}
+      ctx.slots.inject("main", () =>
+        ctx.slots.register({ name: "main", key: PANEL_KEY }, renderConsole));
 
-function renderToggleRow(labelText, key) {
-  const input = h("input", { type: "checkbox" });
-  input.checked = Boolean(prefs[key]);
-  input.addEventListener("change", () => {
-    updatePrefs({ [key]: input.checked });
-  });
-  return h("label", { style: "display:flex;align-items:center;gap:8px;padding:6px 0;font-size:13px;" }, [input, labelText]);
-}
+      ctx.slots.inject("plugins.bundle.config", () =>
+        ctx.slots.register({ name: "plugins.bundle.config", key: NS }, () =>
+          h(ConfigPage, { prefs: prefsRef.current, onChange: applyPrefs, dataDir: dataDirRef.current })));
 
-function renderPluginConfig(el) {
-  el.innerHTML = "";
-  const dirText = lastState.dataDir || "加载中…";
-  const container = h("div", { style: "display:flex;flex-direction:column;gap:4px;padding:4px 0;max-width:520px;" }, [
-    h("div", { style: "font-weight:600;font-size:14px;padding-bottom:4px;" }, "苍蓝魔杖"),
-    renderToggleRow("在左侧边栏显示苍蓝魔杖", "showInSidebar"),
-    renderToggleRow("在右侧边栏显示苍蓝魔杖", "showInRightSidebar"),
-    h(
-      "button",
-      { style: "align-self:flex-start;font-size:12px;padding:4px 10px;margin-top:4px;cursor:pointer;", onclick: openConsoleWindow },
-      "新窗口打开控制台"
-    ),
-    h("div", { style: "font-size:12px;color:#94a3b8;margin-top:4px;word-break:break-all;" }, [
-      "当前配置目录：",
-      h("code", null, dirText)
-    ])
-  ]);
-  el.append(container);
-  refreshState(false).then(() => {
-    const code = container.querySelector("code");
-    if (code && lastState.dataDir) code.textContent = lastState.dataDir;
-  });
-}
+      syncSidebar();
+      syncRightSidebar();
 
-function safeSlot(ctx, slotName, definition) {
-  try {
-    if (!ctx || typeof ctx.slot !== "function") return false;
-    ctx.slot(slotName, definition);
-    return true;
-  } catch {
-    return false;
-  }
-}
+      fetchState(false)
+        .then((s) => {
+          prefsRef.current = {
+            showInSidebar: s.showInSidebar !== false,
+            showInRightSidebar: s.showInRightSidebar !== false,
+          };
+          dataDirRef.current = s.dataDir || null;
+          syncSidebar();
+          syncRightSidebar();
+        })
+        .catch(() => {});
 
-function apply(ctx) {
-  // 1) 独立控制台主页面
-  safeSlot(ctx, "main", { key: "azure-wand-console", title: LABEL, component: renderConsolePage });
-  // 2) 左侧边栏入口（默认配置 0 延迟可见）
-  if (prefs.showInSidebar) {
-    safeSlot(ctx, "sidebar.panellist", {
-      id: "azure-wand-console",
-      order: 37,
-      label: LABEL,
-      onClick: () => openConsoleWindow()
-    });
-  }
-  // 3) 右侧边栏入口（默认配置 0 延迟可见）
-  if (prefs.showInRightSidebar) {
-    safeSlot(ctx, "sidebarRightTabs", { key: "azure-wand-console", title: LABEL, order: 37 });
-    safeSlot(ctx, "sidebar.right.pane.tab", { key: "azure-wand-console", title: LABEL, render: renderConsolePage });
-    safeSlot(ctx, "sidebar.right.pane.tab.title", { key: "azure-wand-console", title: LABEL });
-  }
-  // 4) 插件配置页
-  safeSlot(ctx, "plugins.bundle.config", { key: PLUGIN_NAME, title: LABEL, render: renderPluginConfig });
-  // 异步同步持久化偏好
-  refreshState(false);
-  return ctx;
-}
+      return () => {
+        try { sidebarDisposer?.(); } catch {}
+        disposeRight();
+      };
+    }
 
-function factory() {
-  return { name: PLUGIN_NAME, version: PLUGIN_VERSION, apply };
-}
+    function injectStyle() {
+      if (typeof document === "undefined" || document.getElementById("__azw_style")) return;
+      const el = document.createElement("style");
+      el.id = "__azw_style";
+      el.textContent = CSS;
+      document.head.appendChild(el);
+    }
 
-module.exports = { name: PLUGIN_NAME, version: PLUGIN_VERSION, factory, apply, default: { name: PLUGIN_NAME, version: PLUGIN_VERSION, apply } };
-
-if (typeof window !== "undefined" && window.__ModuleLoader__ && typeof window.__ModuleLoader__.load === "function") {
-  window.__ModuleLoader__.load({ name: PLUGIN_NAME, version: PLUGIN_VERSION, factory, apply });
-}
+    exports.apply = apply;
+    exports.inject = inject;
+    exports.name = NS;
+    return module.exports;
+  },
+});

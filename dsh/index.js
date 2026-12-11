@@ -3,7 +3,7 @@ import { createWandConsoleLauncher, defaultWandDataDir } from "./ui-launcher.js"
 import { createUiPrefsStore, handleUiStateRequest } from "./ui-prefs.js";
 
 export const name = "dsh-azure-wand";
-export const version = "1.6.0";
+export const version = "1.6.1";
 
 export function resolveWandDataDir(config) {
   const explicit = String(config?.dataDir || "").trim();
@@ -15,7 +15,7 @@ export function createDshWandRuntime(config = {}) {
   const prefs = createUiPrefsStore(dataDir);
   const launcher = createWandConsoleLauncher({
     dataDir,
-    port: Number(config?.port) > 0 ? Number(config.port) : 39782,
+    port: Number(config?.uiPort || config?.port) > 0 ? Number(config?.uiPort || config?.port) : 39782,
     autoOpenBrowser: Boolean(config?.autoOpenBrowser)
   });
 
@@ -68,9 +68,16 @@ export function registerUiStateRoutes(ctx, runtime) {
 
   const register = (webServer) => {
     try {
-      if (!webServer || typeof webServer.registerRoute !== "function") return false;
-      webServer.registerRoute("/api/azure-wand/ui-state", handler);
-      return true;
+      if (!webServer) return false;
+      if (typeof webServer.register === "function") {
+        webServer.register({ kind: "exact", path: "/api/azure-wand/ui-state", handler });
+        return true;
+      }
+      if (typeof webServer.registerRoute === "function") {
+        webServer.registerRoute("/api/azure-wand/ui-state", handler);
+        return true;
+      }
+      return false;
     } catch {
       return false;
     }

@@ -171,11 +171,12 @@ test("dsh-adapter: strict Cordis getter regression for registerUiStateRoutes", (
   const registered = [];
   strictCtx.inject = (deps, callback) => {
     assert.deepEqual(deps, ["webServer"]);
-    callback({ webServer: { registerRoute: (p, hnd) => registered.push({ p, h: typeof hnd }) } });
+    callback({ webServer: { register: (def) => registered.push({ p: def.path, kind: def.kind, h: typeof def.handler }) } });
   };
   assert.doesNotThrow(() => registerUiStateRoutes(strictCtx, runtime));
   assert.equal(registered.length, 1);
   assert.equal(registered[0].p, "/api/azure-wand/ui-state");
+  assert.equal(registered[0].kind, "exact");
 
   // 无 inject 时安全 try/catch 直读 webServer（getter 抛错也零报错）
   const noopCtx = {};
@@ -215,66 +216,69 @@ test("dsh-adapter: ui-launcher boots sidecars/wand/server.mjs standalone and rel
 });
 
 test("dsh-adapter: client.js registers all DSH slots via node:vm without errors", () => {
-  const slots = [];
-  const documentStub = {
-    createElement: () => ({ style: {}, setAttribute() {}, addEventListener() {}, append() {}, querySelector: () => null }),
-    createTextNode: (t) => ({ text: t })
-  };
+  const registeredSlots = [];
+  const registeredRightTabs = [];
+  let loaded = null;
   const sandbox = {
     console,
-    fetch: async () => ({ json: async () => ({ ok: true, ...DEFAULT_UI_PREFS }) }),
-    document: documentStub,
+    fetch: async () => ({ ok: true, json: async () => ({ ok: true, ...DEFAULT_UI_PREFS, dataDir: "/tmp" }) }),
     window: {
       open() {},
       __ModuleLoader__: {
         load(def) {
-          sandbox.__loaded = def;
+          loaded = def;
         }
       }
     },
-    setTimeout,
-    __loaded: null
+    setTimeout
   };
-  sandbox.window.window = sandbox.window;
-  sandbox.globalThis = sandbox;
   vm.createContext(sandbox);
   const code = fs.readFileSync(path.join(ROOT_DIR, "dsh", "client.js"), "utf8");
   vm.runInContext(code, sandbox, { filename: "dsh/client.js" });
 
-  const loaded = sandbox.__loaded;
   assert.ok(loaded, "__ModuleLoader__.load should have been invoked");
-  assert.equal(loaded.name, "dsh-azure-wand");
-
-  const mod = vm.runInContext("module.exports", sandbox);
-  assert.equal(typeof mod.factory, "function");
+  assert.equal(loaded.id, "dsh-azure-wand");
+  const mod = loaded.factory((dep) => {
+    if (dep === "react") return { createElement: () => ({}), useState: (v) => [v, () => {}], useEffect: () => {}, useCallback: (f) => f };
+    throw new Error(`unexpected dep: ${dep}`);
+  });
   assert.equal(typeof mod.apply, "function");
+  assert.deepEqual(Array.from(mod.inject), ["slots"]);
+  assert.equal(mod.name, "dsh-azure-wand");
 
-  const ctx = { slot: (name, def) => slots.push({ name, def }) };
-  mod.apply(ctx);
-  const names = slots.map((s) => s.name);
+  const dispose = mod.apply({
+    inject(deps, cb) {
+      if (deps.includes("sidebarRightTabs")) {
+        cb({ sidebarRightTabs: { register: (def) => { registeredRightTabs.push(def); return () => {}; } } });
+      }
+    },
+    slots: {
+      inject(_name, cb) { return cb(); },
+      register(meta) { registeredSlots.push(meta.name); return () => {}; }
+    }
+  });
   for (const expected of [
     "main",
     "sidebar.panellist",
-    "sidebarRightTabs",
     "sidebar.right.pane.tab",
     "sidebar.right.pane.tab.title",
     "plugins.bundle.config"
   ]) {
-    assert.ok(names.includes(expected), `missing slot ${expected}`);
+    assert.ok(registeredSlots.includes(expected), `missing slot ${expected}`);
   }
-  const instance = mod.factory();
-  assert.equal(instance.name, "dsh-azure-wand");
+  assert.ok(registeredRightTabs.some((t) => t.id === "azure-wand-console"), "missing sidebarRightTabs registration");
+  if (typeof dispose === "function") dispose();
 });
 
-test("dsh-adapter: versions unified at 1.6.0 and server.mjs has IS_STANDALONE guard", () => {
+test("dsh-adapter: versions unified at 1.6.1 and server.mjs has IS_STANDALONE guard", () => {
   const rootPkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, "package.json"), "utf8"));
   const plugin = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, "plugin.json"), "utf8"));
   const dshPkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, "dsh", "package.json"), "utf8"));
-  assert.equal(rootPkg.version, "1.6.0");
-  assert.equal(plugin.version, "1.6.0");
-  assert.equal(dshPkg.version, "1.6.0");
+  assert.equal(rootPkg.version, "1.6.1");
+  assert.equal(plugin.version, "1.6.1");
+  assert.equal(dshPkg.version, "1.6.1");
   assert.equal(dshPkg.name, "dsh-azure-wand");
-  assert.equal(version, "1.6.0");
+  assert.equal(version, "1.6.1");
   assert.equal(name, "dsh-azure-wand");
   assert.equal(resolveWandDataDir({ dataDir: "/tmp/x" }), path.resolve("/tmp/x"));
 

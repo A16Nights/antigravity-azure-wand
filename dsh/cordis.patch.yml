@@ -1,5 +1,3 @@
-# DSH bundle patch for dsh-azure-wand (DeepSeek Harness dedicated adapter).
-# Inserts the standalone Azure Wand adapter plugin into the DSH bundle.
-- id: dsh-azure-wand
-  name: dsh-azure-wand
-  disabled: false
+- insert:
+    - id: dsh-azure-wand
+      name: dsh-azure-wand
