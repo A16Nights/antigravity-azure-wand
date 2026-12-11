@@ -70,11 +70,14 @@ window.__ModuleLoader__.load({
       return res.json();
     }
 
-    function WandConsolePage({ prefs, onToggleSidebar }) {
+    function WandConsolePage({ getPrefs, subscribePrefs, onToggleSidebar }) {
+      const [prefs, setPrefs] = useState(getPrefs);
       const [state, setState] = useState(null);
       const [error, setError] = useState(null);
       const [loading, setLoading] = useState(true);
       const [reloadKey, setReloadKey] = useState(0);
+
+      useEffect(() => subscribePrefs(setPrefs), [subscribePrefs]);
 
       useEffect(() => {
         let alive = true;
@@ -119,10 +122,12 @@ window.__ModuleLoader__.load({
       return h("span", { style: { display: "inline-flex", alignItems: "center", gap: "6px" } }, h(Icon, { size: 15 }), "苍蓝魔杖");
     }
 
-    function ConfigPage({ prefs, onChange, dataDir }) {
+    function ConfigPage({ getPrefs, subscribePrefs, onChange, getDataDir }) {
+      const [prefs, setPrefs] = useState(getPrefs);
+      const [dataDir, setDataDir] = useState(getDataDir);
       const [openErr, setOpenErr] = useState(null);
-      const [, force] = useState(0);
-      const toggle = (field) => { onChange({ [field]: !prefs[field] }); force((n) => n + 1); };
+      useEffect(() => subscribePrefs((p, dir) => { setPrefs(p); if (dir) setDataDir(dir); }), [subscribePrefs]);
+      const toggle = (field) => { onChange({ [field]: !prefs[field] }); };
       const openConsole = useCallback(() => {
         setOpenErr(null);
         fetchState(true)
@@ -157,10 +162,19 @@ window.__ModuleLoader__.load({
       injectStyle();
       const prefsRef = { current: { showInSidebar: true, showInRightSidebar: true } };
       const dataDirRef = { current: null };
+      const listeners = new Set();
+      const getPrefs = () => ({ ...prefsRef.current });
+      const getDataDir = () => dataDirRef.current;
+      const subscribePrefs = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
+      const notifyPrefs = () => {
+        const snap = getPrefs();
+        for (const fn of listeners) { try { fn(snap, dataDirRef.current); } catch {} }
+      };
       let rightTabsSvc = null;
 
       const applyPrefs = (next) => {
         prefsRef.current = { ...prefsRef.current, ...next };
+        notifyPrefs();
         syncSidebar();
         syncRightSidebar();
         postState(next).catch(() => {});
@@ -178,7 +192,7 @@ window.__ModuleLoader__.load({
       };
 
       const renderConsole = () =>
-        h(WandConsolePage, { prefs: prefsRef.current, onToggleSidebar: () => applyPrefs({ showInSidebar: !prefsRef.current.showInSidebar }) });
+        h(WandConsolePage, { getPrefs, subscribePrefs, onToggleSidebar: () => applyPrefs({ showInSidebar: !prefsRef.current.showInSidebar }) });
 
       let rightTabDisposer = null;
       let rightPaneDisposer = null;
@@ -237,7 +251,7 @@ window.__ModuleLoader__.load({
 
       ctx.slots.inject("plugins.bundle.config", () =>
         ctx.slots.register({ name: "plugins.bundle.config", key: NS }, () =>
-          h(ConfigPage, { prefs: prefsRef.current, onChange: applyPrefs, dataDir: dataDirRef.current })));
+          h(ConfigPage, { getPrefs, subscribePrefs, onChange: applyPrefs, getDataDir })));
 
       syncSidebar();
       syncRightSidebar();
@@ -249,6 +263,7 @@ window.__ModuleLoader__.load({
             showInRightSidebar: s.showInRightSidebar !== false,
           };
           dataDirRef.current = s.dataDir || null;
+          notifyPrefs();
           syncSidebar();
           syncRightSidebar();
         })

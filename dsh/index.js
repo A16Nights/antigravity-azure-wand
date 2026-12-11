@@ -3,7 +3,7 @@ import { createWandConsoleLauncher, defaultWandDataDir } from "./ui-launcher.js"
 import { createUiPrefsStore, handleUiStateRequest } from "./ui-prefs.js";
 
 export const name = "dsh-azure-wand";
-export const version = "1.6.1";
+export const version = "1.6.2";
 
 export function resolveWandDataDir(config) {
   const explicit = String(config?.dataDir || "").trim();

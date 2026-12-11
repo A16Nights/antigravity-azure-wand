@@ -83,7 +83,7 @@ function readBody(req, maxBytes = 64 * 1024) {
   });
 }
 
-export async function handleUiStateRequest(runtime, prefs, req, res, url) {
+export async function handleUiStateRequest(runtime, prefs, req, res, url = new URL(req.url || "/", "http://localhost")) {
   const method = String(req.method || "GET").toUpperCase();
 
   if (method === "GET") {

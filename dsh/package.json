@@ -1,6 +1,6 @@
 {
   "name": "dsh-azure-wand",
-  "version": "1.6.1",
+  "version": "1.6.2",
   "description": "Azure Wand (苍蓝魔杖) dedicated adapter for DeepSeek Harness (DSH) — standalone console launcher, native sidebar entries and MCP access to desktop / browser control.",
   "type": "module",
   "main": "./index.js",
