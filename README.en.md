@@ -11,6 +11,7 @@
   <a href="https://github.com/A16Nights/antigravity-azure-wand/releases"><img src="https://img.shields.io/github/v/release/A16Nights/antigravity-azure-wand?style=flat-square&label=Release&color=38bdf8&labelColor=1e293b" alt="Release"></a>
   <a href="https://github.com/A16Nights/antigravity-azure-wand/stargazers"><img src="https://img.shields.io/github/stars/A16Nights/antigravity-azure-wand?style=flat-square&label=Stars&color=f59e0b&labelColor=1e293b" alt="Stars"></a>
   <img src="https://img.shields.io/badge/Google_Antigravity-Native_Plugin-38bdf8?style=flat-square&labelColor=1e293b" alt="Antigravity">
+  <img src="https://img.shields.io/badge/DeepSeek_Harness_(DSH)-Dedicated_Support-8b5cf6?style=flat-square&labelColor=1e293b" alt="DSH">
   <img src="https://img.shields.io/badge/Platform-Windows_10%2F11-0ea5e9?style=flat-square&labelColor=1e293b" alt="Windows">
   <img src="https://img.shields.io/badge/Node.js-%3E%3D22.0.0-10b981?style=flat-square&labelColor=1e293b" alt="Node.js">
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-6366f1?style=flat-square&labelColor=1e293b" alt="License"></a>
@@ -135,6 +136,48 @@ git clone https://github.com/A16Nights/antigravity-azure-wand.git "$env:USERPROF
 Reload Antigravity (`Ctrl+R`), enable **Azure Wand** in **Plugins**, and open it from the left sidebar or right-hand Sidecar panel.
 
 > **Requirements**: Windows 10 / 11, Node.js >= 22, Windows PowerShell 5.1.
+
+### DeepSeek Harness (DSH) Dedicated Adapter
+
+Azure Wand is primarily built for Google Antigravity, and it also ships a dedicated standalone adapter for **DeepSeek Harness (DSH)** in the `dsh/` directory (zero external dependencies, zero impact on Antigravity): native console entries in both the left and right sidebars, shared or isolated configuration with Antigravity, a cross-process shared browser-extension channel, and full MCP access to all desktop control / zero-screenshot direct-read / independent input capabilities.
+
+```yaml
+# DSH bundle patch example (inserts the dsh-azure-wand plugin into the bundle)
+- id: dsh-azure-wand
+  name: dsh-azure-wand
+  disabled: false
+```
+
+Clone the repository to any absolute path (placeholder paths below — replace them with your own) and reference it in your DSH configuration:
+
+```json
+{
+  "plugins": {
+    "dsh-azure-wand": {
+      "module": "/absolute/path/to/antigravity-azure-wand/dsh/index.js",
+      "config": {
+        "dataDir": "/absolute/path/to/antigravity-azure-wand-data",
+        "port": 39782
+      }
+    }
+  }
+}
+```
+
+MCP configuration example (lets DSH call every Azure Wand desktop control / zero-screenshot direct-read / independent input tool):
+
+```json
+{
+  "mcpServers": {
+    "azure-wand": {
+      "command": "node",
+      "args": ["/absolute/path/to/antigravity-azure-wand/engine/mcp/server.mjs"]
+    }
+  }
+}
+```
+
+> **Note**: When `dataDir` is omitted it defaults to `~/.gemini/azure-wand` (shared with Antigravity); set a dedicated directory to fully isolate it from Antigravity. The DSH adapter launches the Azure Wand console as a standalone child process (`WAND_STANDALONE=1`) and never overwrites Antigravity runtime records.
 
 <h2 id="storage">
 <picture>

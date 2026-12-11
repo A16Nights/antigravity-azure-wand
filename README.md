@@ -11,6 +11,7 @@
   <a href="https://github.com/A16Nights/antigravity-azure-wand/releases"><img src="https://img.shields.io/github/v/release/A16Nights/antigravity-azure-wand?style=flat-square&label=Release&color=38bdf8&labelColor=1e293b" alt="Release"></a>
   <a href="https://github.com/A16Nights/antigravity-azure-wand/stargazers"><img src="https://img.shields.io/github/stars/A16Nights/antigravity-azure-wand?style=flat-square&label=Stars&color=f59e0b&labelColor=1e293b" alt="Stars"></a>
   <img src="https://img.shields.io/badge/Google_Antigravity-Native_Plugin-38bdf8?style=flat-square&labelColor=1e293b" alt="Antigravity">
+  <img src="https://img.shields.io/badge/DeepSeek_Harness_(DSH)-Dedicated_Support-8b5cf6?style=flat-square&labelColor=1e293b" alt="DSH">
   <img src="https://img.shields.io/badge/Platform-Windows_10%2F11-0ea5e9?style=flat-square&labelColor=1e293b" alt="Windows">
   <img src="https://img.shields.io/badge/Node.js-%3E%3D22.0.0-10b981?style=flat-square&labelColor=1e293b" alt="Node.js">
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-6366f1?style=flat-square&labelColor=1e293b" alt="License"></a>
@@ -137,6 +138,48 @@ git clone https://github.com/A16Nights/antigravity-azure-wand.git "$env:USERPROF
 安装完成后按 `Ctrl+R` 重载 Antigravity，在插件列表确认已启用 **苍蓝魔杖（azure-wand）**，即可从**左侧栏**或**右侧 Sidecar 面板**打开控制台。
 
 > **环境要求**：Windows 10 / 11、Node.js >= 22、Windows PowerShell 5.1（系统自带）。
+
+### DeepSeek Harness (DSH) 独立适配安装
+
+苍蓝魔杖主要为 Google Antigravity 打造，同时为 **DeepSeek Harness（DSH）** 提供专门的独立适配支持（位于仓库 `dsh/` 目录，零外部依赖、对 Antigravity 零影响）：支持左右侧栏原生控制台入口、与 Antigravity 共用或隔离配置、跨进程共享浏览器扩展通道，并可通过 MCP 接入全部桌面操控 / 零截图直读 / 独立输入能力。
+
+```yaml
+# DSH bundle 配置示例（将 dsh-azure-wand 插入插件 bundle）
+- id: dsh-azure-wand
+  name: dsh-azure-wand
+  disabled: false
+```
+
+将仓库克隆到任一绝对路径（示例占位路径，请替换为你的实际目录）后，在 DSH 配置中引用：
+
+```json
+{
+  "plugins": {
+    "dsh-azure-wand": {
+      "module": "/absolute/path/to/antigravity-azure-wand/dsh/index.js",
+      "config": {
+        "dataDir": "/absolute/path/to/antigravity-azure-wand-data",
+        "port": 39782
+      }
+    }
+  }
+}
+```
+
+MCP 配置示例（让 DSH 直接调用苍蓝魔杖全部桌面操控 / 零截图直读 / 独立输入工具）：
+
+```json
+{
+  "mcpServers": {
+    "azure-wand": {
+      "command": "node",
+      "args": ["/absolute/path/to/antigravity-azure-wand/engine/mcp/server.mjs"]
+    }
+  }
+}
+```
+
+> **说明**：`dataDir` 省略时默认使用 `~/.gemini/azure-wand`（与 Antigravity 共用配置）；填写独立目录即可与 Antigravity 完全隔离。DSH 适配层以独立子进程方式拉起苍蓝魔杖控制台（`WAND_STANDALONE=1`），不会覆盖 Antigravity 的运行时记录。
 
 <h2 id="storage">
 <picture>

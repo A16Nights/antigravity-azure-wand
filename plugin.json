@@ -1,7 +1,7 @@
 {
   "name": "azure-wand",
   "displayName": "苍蓝魔杖——Windows 桌面与网页操控",
-  "version": "1.5.2",
+  "version": "1.6.0",
   "description": "苍蓝魔杖——Windows 桌面与网页操控（Azure Wand）：集成本机原生实时感知直读引擎（零截图直读 Edge/Chrome 登录态网页 DOM、桌面软件 UIA 文本、资源管理器路径与选中文件、剪贴板，全开关高度客制化）、26 项 Windows UIA / OCR / 后台网页 CDP 工具 + 独立输入 15 状态动态 AI 光标（严格不动真实鼠标、不抢焦点），支持 4 套苍蓝玻璃思考浮窗、自定义鼠标标签、Esc / Ctrl+Alt+Q 急停与高度可定制的苍蓝侧栏控制台。",
   "logo": "assets/logo.svg",
   "author": {

@@ -1,0 +1,34 @@
+{
+  "name": "dsh-azure-wand",
+  "version": "1.6.0",
+  "description": "Azure Wand (苍蓝魔杖) dedicated adapter for DeepSeek Harness (DSH) — standalone console launcher, native sidebar entries and MCP access to desktop / browser control.",
+  "type": "module",
+  "main": "./index.js",
+  "license": "MIT",
+  "author": "A16Nights",
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "dsh-plugin",
+    "azure-wand",
+    "computer-use"
+  ],
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "*"
+  }
+}

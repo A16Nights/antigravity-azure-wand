@@ -31,6 +31,7 @@ const PLUGIN_ROOT = path.resolve(__dirname, "..", "..");
 const HTML_PATH = path.join(__dirname, "index.html");
 const SENSE_TAB_JS_PATH = path.join(__dirname, "sense-tab.js");
 const PLUGIN_ID = "azure-wand";
+const IS_STANDALONE = process.env.WAND_STANDALONE === "1";
 const store = new WandStore();
 store.ensureInitialized();
 const senseBridge = new LiveSenseBridge(() => store.readConfig().liveSense);
@@ -168,7 +169,8 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "GET" && (pathname === "/" || pathname === "/index.html")) {
     const html = fs.readFileSync(HTML_PATH, "utf8");
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-    res.end(injectAzureOnboarding(injectAzureUiKit(injectSidebarToggleWidget(html, PLUGIN_ID), PLUGIN_ID), "azure-wand", WAND_ONBOARDING_GUIDE));
+    const withToggle = IS_STANDALONE ? html : injectSidebarToggleWidget(html, PLUGIN_ID);
+    res.end(injectAzureOnboarding(injectAzureUiKit(withToggle, PLUGIN_ID), "azure-wand", WAND_ONBOARDING_GUIDE));
     return;
   }
 
@@ -426,7 +428,7 @@ function startServer(port) {
   server.listen(port, "127.0.0.1", () => {
     const addr = server.address();
     actualPort = typeof addr === "object" && addr ? addr.port : port;
-    registerSidecarRuntime(PLUGIN_ID, { port: actualPort, url: getWebUrl() });
+    if (!IS_STANDALONE) registerSidecarRuntime(PLUGIN_ID, { port: actualPort, url: getWebUrl() });
     console.log(`[azure-wand] console listening on http://127.0.0.1:${actualPort}`);
   });
 }
