@@ -1,3 +1,4 @@
+import os from "node:os";
 import fs from "node:fs";
 import path from "node:path";
 import http from "node:http";
@@ -12,7 +13,7 @@ import {
   readClipboardText,
   listActiveApps
 } from "../../lib/live-sense-desktop.mjs";
-import { checkGithubUpdate } from "../../lib/update-checker.mjs";
+import { checkGithubUpdate, applyPluginUpdate } from "../../lib/update-checker.mjs";
 import {
   isLeftSidebarEnabled,
   setLeftSidebarEnabled,
@@ -189,8 +190,25 @@ const server = http.createServer(async (req, res) => {
     try {
       if (req.method === "GET" && pathname === "/api/check-update") {
         const force = url.searchParams.get("force") === "1";
-        const info = await checkGithubUpdate({ pluginRoot: PLUGIN_ROOT, repo: "A16Nights/antigravity-azure-wand", force });
+        const info = await checkGithubUpdate({ pluginRoot: PLUGIN_ROOT, repo: "A16Nights/antigravity-azure-wand", force, selfUpdateSupported: true });
         sendJson(res, 200, info);
+        return;
+      }
+      if (req.method === "POST" && pathname === "/api/apply-update") {
+        const body = await readBody(req).catch(() => ({}));
+        const pluginRoot = PLUGIN_ROOT;
+        const dataDir = path.join(os.homedir(), ".gemini", "azure-wand");
+        const cfgFile = path.join(dataDir, "config.json");
+        const result = await applyPluginUpdate({
+          pluginRoot,
+          repo: "A16Nights/antigravity-azure-wand",
+          force: Boolean(body?.force),
+          allowDirtyGit: false,
+          backupFiles: fs.existsSync(cfgFile) ? [cfgFile] : [],
+          backupBaseDir: fs.existsSync(dataDir) ? path.join(dataDir, "backups") : "",
+        });
+        const conflict = ["DIRTY_WORKTREE", "UPDATE_IN_PROGRESS"].includes(result.code);
+        sendJson(res, result.ok ? 200 : conflict ? 409 : 500, result);
         return;
       }
       if (await handleAzureThemeHttp(req, res)) return;
