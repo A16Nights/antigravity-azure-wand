@@ -41,6 +41,11 @@ export function repairStaleSettings(input) {
   const reset = key => { repaired.push(`${key}: ${JSON.stringify(read(key))}`); delete value[key]; };
   for (const [key, allowed] of Object.entries(SETTING_CHOICES)) if (read(key) != null && !allowed.includes(read(key))) reset(key);
   for (const key of SETTING_SWITCHES) if (read(key) != null && typeof read(key) !== 'boolean') reset(key);
+  for (const key of ['humanInputAutoYield','humanInputCooldownMs','humanInputMoveThresholdPx']) {
+    if (Object.hasOwn(value,key)) {
+      try { validateSetting(key,read(key)); } catch { reset(key); }
+    }
+  }
   const tools = read('enabledTools');
   if (tools != null && !Array.isArray(tools)) reset('enabledTools');
   else if (tools?.some(name => !TOOL_NAMES.includes(name))) {

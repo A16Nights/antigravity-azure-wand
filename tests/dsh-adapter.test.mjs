@@ -274,15 +274,15 @@ test("dsh-adapter: client.js registers all DSH slots via node:vm without errors"
   if (typeof dispose === "function") dispose();
 });
 
-test("dsh-adapter: versions unified at 1.6.3 and server.mjs has IS_STANDALONE guard", () => {
+test("dsh-adapter: versions unified at 1.7.0 and server.mjs has IS_STANDALONE guard", () => {
   const rootPkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, "package.json"), "utf8"));
   const plugin = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, "plugin.json"), "utf8"));
   const dshPkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, "dsh", "package.json"), "utf8"));
-  assert.equal(rootPkg.version, "1.6.3");
-  assert.equal(plugin.version, "1.6.3");
-  assert.equal(dshPkg.version, "1.6.3");
+  assert.equal(rootPkg.version, "1.7.0");
+  assert.equal(plugin.version, "1.7.0");
+  assert.equal(dshPkg.version, "1.7.0");
   assert.equal(dshPkg.name, "dsh-azure-wand");
-  assert.equal(version, "1.6.3");
+  assert.equal(version, "1.7.0");
   assert.equal(name, "dsh-azure-wand");
   assert.equal(resolveWandDataDir({ dataDir: "/tmp/x" }), path.resolve("/tmp/x"));
 

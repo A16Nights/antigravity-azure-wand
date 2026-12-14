@@ -149,10 +149,17 @@ function getWebUrl() {
 
 function buildState() {
   const pkg = JSON.parse(fs.readFileSync(path.join(PLUGIN_ROOT, "plugin.json"), "utf8"));
+  const meta = store.getMeta();
+  if (!meta.tools.some((tool) => tool.name === "run_script")) {
+    meta.tools = [...meta.tools, {
+      name: "run_script", group: "other", lite: true, label: "单次脚本多步执行（run_script）",
+      desc: "一次调用中用脚本串联多步工具操作，支持条件分支与会话状态复用"
+    }];
+  }
   return {
     version: pkg.version || "1.0.0",
     config: store.readConfig(),
-    meta: store.getMeta(),
+    meta,
     platform: process.platform,
     webUrl: getWebUrl()
   };

@@ -25,7 +25,8 @@ export const TOOL_CATALOG = Object.freeze([
   {name:'move_window',uiOrder:3,group:'windows',input:true},
   {name:'launch_app',uiOrder:0,group:'windows',lite:true,quiet:'launch'},
   {name:'batch',uiOrder:0,group:'other',lite:true},
-  {name:'tools',uiOrder:3,group:'other',lite:true,management:true}
+  {name:'tools',uiOrder:3,group:'other',lite:true,management:true},
+  {name:'run_script',uiOrder:4,group:'other',lite:true}
 ].map(Object.freeze));
 
 export const TOOL_NAMES = Object.freeze(TOOL_CATALOG.map(tool=>tool.name));

@@ -1,6 +1,6 @@
 ---
 name: azure-wand
-description: 苍蓝魔杖（Azure Wand）— Windows 桌面与网页低打扰可视化操控插件：内置原生实时感知直读引擎（零截图直读 Edge/Chrome 登录态网页 DOM、桌面软件 UIA 文本、资源管理器路径与选中文件、剪贴板，全开关高度客制化）、26 项 Windows UIA / OCR / 后台网页 CDP 工具 + 独立输入 15 状态动态 AI 光标（strict 不动真实鼠标、不抢焦点），支持 4 套苍蓝玻璃思考浮窗、自定义鼠标标签、Esc / Ctrl+Alt+Q 急停与高度可定制的苍蓝侧栏控制台。当用户需要直读当前浏览器页面或桌面程序数据、操控 Windows 桌面软件、识别屏幕文字、调教独立 AI 光标或打开苍蓝魔杖控制面板时使用。
+description: 苍蓝魔杖（Azure Wand）— Windows 桌面与网页低打扰可视化操控插件：内置原生实时感知直读引擎（零截图直读 Edge/Chrome 登录态网页 DOM、桌面软件 UIA 文本、资源管理器路径与选中文件、剪贴板，全开关高度客制化）、27 项 Windows UIA / OCR / 后台网页 CDP 工具 + 独立输入 15 状态动态 AI 光标（strict 不动真实鼠标、不抢焦点），支持 4 套苍蓝玻璃思考浮窗、自定义鼠标标签、Esc / Ctrl+Alt+Q 急停与高度可定制的苍蓝侧栏控制台。当用户需要直读当前浏览器页面或桌面程序数据、操控 Windows 桌面软件、识别屏幕文字、调教独立 AI 光标或打开苍蓝魔杖控制面板时使用。
 ---
 
 # 苍蓝魔杖（Azure Wand）
@@ -12,7 +12,9 @@ description: 苍蓝魔杖（Azure Wand）— Windows 桌面与网页低打扰可
 2. **完全不抢鼠标与焦点 + 独立 15 状态 AI 光标（`independent_input`）**：
    - 先调 `independent_input({ action: "status" })` 确认未暂停（`Ctrl+Alt+Q` 全局急停），再 `windows` 获取目标 `hwnd`，随后用 `click` / `type` / `key` / `scroll` / `drag` 向该 `hwnd` 投递 UIA / 窗口消息。
    - 严格禁止动用真实鼠标与抢焦点；AI 光标在屏幕置顶穿透显示并按操作在 15 个状态间自动切换。
-3. **26 项综合桌面与网页操控工具（`windows_computer_use_*`）**：
+3. **27 项综合桌面与网页操控工具（`windows_computer_use_*`）**：
    - 网页任务优先走内置后台 CDP 通道；桌面任务优先走 `snapshot` / `find` / `invoke` / `set_value`；需要坐标点击自绘界面时由低打扰模式短暂借用并展示苍蓝边缘光晕、自定义鼠标标签与苍蓝玻璃思考浮窗，按 `Esc` 立即停止。
+   - 需要根据中间结果分支时，用 `windows_computer_use_run_script` 一次编排多步操作：用 `await wand.*` 调用工具，`inspect()` 输出结果，`wand.state` 在同一会话内保留状态。
+   - 真人键鼠介入自动抑制默认关闭。开启后，桌面操控或独立输入返回 `COMPUTER_USE_PAUSED_BY_HUMAN_INPUT` / `HUMAN_INPUT_SUPPRESSED` 时立即让路，停止本轮重试；冷却结束后自动恢复，不重放中断的动作。
 4. **打开控制面板**：
-   - 仅在用户需要打开面板调参时输出 `[苍蓝魔杖](sidecar://azure-wand/wand/)`（Antigravity 2.35.1+ 会自动在侧栏弹开）或调用 `open_azure_wand_ui`，可在侧栏配置独立 AI 光标（总开关、陪伴/整洁模式、大小、光标主题包、15 状态实时点击预览）、浮窗 4 套玻璃主题、自定义鼠标标签、26 项工具开关与白名单。
+   - 仅在用户需要打开面板调参时输出 `[苍蓝魔杖](sidecar://azure-wand/wand/)`（Antigravity 2.35.1+ 会自动在侧栏弹开）或调用 `open_azure_wand_ui`，可在侧栏配置独立 AI 光标（总开关、陪伴/整洁模式、大小、光标主题包、15 状态实时点击预览）、浮窗 4 套玻璃主题、自定义鼠标标签、27 项工具开关与白名单。

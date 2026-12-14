@@ -42,7 +42,7 @@
 </tr>
 <tr>
 <td width="50%" valign="top">
-<h4>🧰 26 项 Windows UIA / OCR / CDP 工具</h4>
+<h4>🧰 27 项 Windows UIA / OCR / CDP 工具</h4>
 优先后台网页 CDP 与 Windows UI Automation 控件交互，自绘界面自动用原生 OCR 与像素截屏兜底；支持在面板中按四大分类精细开关任意工具与配置应用启动白名单。
 </td>
 <td width="50%" valign="top">
@@ -58,6 +58,11 @@
   <img src="assets/readme/sec-features-light.svg" alt="功能全景" width="100%">
 </picture>
 </h2>
+
+### v1.7.0 新增特性
+- **单次脚本多步执行**：`windows_computer_use_run_script` 在沙箱内运行内联脚本，一次调用即可编排多步操作，通过 `wand.state` 跨步复用状态，支持按结果分支和中途打断。
+- **真人键鼠介入自动抑制**：默认关闭。可在控制面板「视觉与急停」中开启，并调节冷却时长和鼠标防抖位移阈值。开启后，AI 接管期间一旦检测到真实键鼠输入就立即退让。
+- **控制面板自动保存**：所有交互控件均自动保存。开关、选项等离散切换即时保存（0 ms），滑块和文本输入经防抖后保存。
 
 ### 0. 原生实时感知 · Live Sense 零截图直读（`azure-wand-sense`）
 - **浏览器直读桥（内置纯本地 Edge/Chrome MV3 扩展）**：纯 `127.0.0.1` 本机通信零外传，粘贴链接优先毫秒级匹配已开标签页直读登录态正文、划选文字、Markdown 表格、关键链接与 Meta 信息，并支持按需开启「未打开时用登录态后台静默打开读完即关」。
@@ -78,9 +83,9 @@
 - **外部光标一键导入**：纯 Node.js 解码 Windows `.cur` / `.ico`（含 PNG 压缩帧与 32/24/8/4/1bpp DIB + AND Mask）及 RIFF `ACON` `.ani` 动图，支持导入 `install.inf` 整包、逐帧目录、`.zip` / `.rar` 压缩包或零散单文件。
 - **整套切换 + 单状态混搭**：点击画廊卡片即可一键切换整套光标并实时在屏幕上试看；也可以在 15 状态卡片的下拉菜单里，把任意单个状态（如指针、链接、等待、禁止等）指定为另一套光标包的外观。
 
-### 3. 26 项 Windows 桌面 / 网页低打扰工具（`azure-wand`）
+### 3. 27 项 Windows 桌面 / 网页低打扰工具（`azure-wand`）
 - **网页优先（CDP）**：后台连接浏览器读写 DOM 与触发交互，并在页面内展示虚拟蓝箭头，不抢物理指针。
-- **原生桌面（UIA + OCR）**：支持 `snapshot`、`find`、`invoke`、`set_value`、`ocr`、`screenshot`、`list_windows`、`batch` 等 26 项完整工具。
+- **原生桌面（UIA + OCR）**：支持 `snapshot`、`find`、`invoke`、`set_value`、`ocr`、`screenshot`、`list_windows`、`batch` 等 27 项完整工具。
 - **场景预设与精细开关**：侧栏提供「静默低打扰（推荐）/ 极速前台托管 / 只读观测哨兵 / 精简 12 工具」一键切换，并支持逐项勾选与 `launch_app` 路径白名单。
 
 ### 4. 苍蓝玻璃思考浮窗、鼠标标签与安全急停
@@ -102,7 +107,7 @@
 
 ```mermaid
 flowchart LR
-  U["Google Antigravity"] --> M1["MCP: azure-wand<br/>26 UIA / OCR / CDP 工具"]
+  U["Google Antigravity"] --> M1["MCP: azure-wand<br/>27 UIA / OCR / CDP 工具"]
   U --> M2["MCP: azure-wand-independent<br/>independent_input 独立输入"]
   U --> M3["MCP: azure-wand-nav<br/>侧栏与导航入口"]
   U <--> SC["Sidecar 控制台<br/>127.0.0.1 随机端口"]

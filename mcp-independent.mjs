@@ -20,6 +20,7 @@ function getEngine(cfg) {
   const assetDir = store.resolveCursorAssetsDir(cfg);
   const stateOverrides = store.resolveStateOverridesMap(cfg);
   const syncKey = JSON.stringify([
+    cfg.humanInputAutoYield, cfg.humanInputCooldownMs, cfg.humanInputMoveThresholdPx,
     cfg.independentCursorMode,
     cfg.independentCursorHoldMs,
     cfg.independentCursorSize,
@@ -34,18 +35,16 @@ function getEngine(cfg) {
       assetDir,
       stateOverrides
     });
-    lastSyncKey = syncKey;
-    return { engine, needSync: false, assetDir, stateOverrides };
+    lastSyncKey = "";
   }
-  const needSync = syncKey !== lastSyncKey;
-  lastSyncKey = syncKey;
-  return { engine, needSync, assetDir, stateOverrides };
+  return { engine, syncKey, assetDir, stateOverrides };
 }
 
 async function syncEngineConfig(inst, cfg, assetDir, stateOverrides) {
   await inst.setCursorMode(cfg.independentCursorMode, cfg.independentCursorHoldMs);
   await inst.setCursorSize(cfg.independentCursorSize);
   await inst.setAssetDir(assetDir, stateOverrides);
+  await inst.setHumanInputConfig(cfg);
 }
 
 const TOOL_DEF = {
@@ -150,9 +149,10 @@ async function handleToolCall(args = {}) {
     return { isError: true, content: [{ type: "text", text: "独立输入仅支持 Windows 平台。" }] };
   }
 
-  const { engine: inst, needSync, assetDir, stateOverrides } = getEngine(cfg);
-  if (needSync && inst.ready) {
+  const { engine: inst, syncKey, assetDir, stateOverrides } = getEngine(cfg);
+  if (syncKey !== lastSyncKey || !inst.ready) {
     await syncEngineConfig(inst, cfg, assetDir, stateOverrides);
+    lastSyncKey = syncKey;
   }
 
   const reqMode = ["auto", "uia", "message"].includes(args.mode) ? args.mode : "auto";
@@ -305,6 +305,7 @@ async function handleToolCall(args = {}) {
     throw new Error(`未知 action: ${action}`);
   }
 
+  if (res?.error === "HUMAN_INPUT_SUPPRESSED") return { isError: true, content: [{ type: "text", text: JSON.stringify(res) }] };
   return { content: [{ type: "text", text: formatResult(action, res) }] };
 }
 

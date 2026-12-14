@@ -80,6 +80,10 @@ export class IndependentInputEngine {
     this.stopping = false;
   }
 
+  async setHumanInputConfig({ humanInputAutoYield = false, humanInputCooldownMs = 3000, humanInputMoveThresholdPx = 12 } = {}) {
+    return this.request("set_config", { humanInputAutoYield, humanInputCooldownMs, humanInputMoveThresholdPx });
+  }
+
   async setCursorMode(mode, holdMs) {
     if (["clean", "companion", "avoidance"].includes(mode)) this.cursorMode = mode;
     if (Number(holdMs) > 0) this.cursorHoldMs = Math.max(400, Math.min(15000, Math.round(Number(holdMs))));

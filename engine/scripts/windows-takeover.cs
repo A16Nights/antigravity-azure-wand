@@ -184,7 +184,9 @@ namespace WandTakeover {
     readonly Native.Hook callback;
     readonly ManualResetEvent ready = new ManualResetEvent(false);
     IntPtr hook; volatile uint threadId; long packed; volatile bool seen, testFed, disposed;
-    internal PointerWatch() {
+    readonly Action<int,IntPtr> observe;
+    internal PointerWatch(Action<int,IntPtr> observe=null) {
+      this.observe=observe;
       callback = OnMouse;
       new Thread(Run) { IsBackground = true, Name = "Antigravity overlay pointer" }.Start();
       ready.WaitOne(2000);
@@ -201,7 +203,10 @@ namespace WandTakeover {
       finally { Native.UnhookWindowsHookEx(hook); hook = IntPtr.Zero; }
     }
     IntPtr OnMouse(int code, IntPtr message, IntPtr data) {
-      if (code >= 0 && !testFed) Record(message.ToInt32(), data);
+      if (code >= 0 && !testFed && !disposed) {
+        if (observe != null) observe(message.ToInt32(),data);
+        else Record(message.ToInt32(), data);
+      }
       return Native.CallNextHookEx(hook, code, message, data);
     }
     // MSLLHOOKSTRUCT: pt.x at 0, pt.y at 4, flags at 12 (1 = injected, 2 = injected from a lower integrity level).
@@ -247,9 +252,9 @@ namespace WandTakeover {
     readonly Native.Hook callback;
     readonly EventWaitHandle available;
     readonly ManualResetEvent started = new ManualResetEvent(false);
-    readonly Func<int,bool,bool,bool> handle;
+    readonly Func<int,bool,bool,bool,bool> handle;
     IntPtr hook; uint threadId; volatile bool disposed;
-    internal KeyboardWatch(string eventName, Func<int,bool,bool,bool> onKey) {
+    internal KeyboardWatch(string eventName, Func<int,bool,bool,bool,bool> onKey) {
       handle=onKey;callback=OnKey;
       available=new EventWaitHandle(false,EventResetMode.ManualReset,eventName+"-ready");
       new Thread(Run){IsBackground=true,Name="Antigravity stop keyboard"}.Start();
@@ -266,13 +271,13 @@ namespace WandTakeover {
       Native.Msg message;Native.PeekMessage(out message,IntPtr.Zero,0,0,0);threadId=Native.GetCurrentThreadId();
       try{
         ReplaceHook();started.Set();
-        while(!disposed&&Native.GetMessage(out message,IntPtr.Zero,0,0)>0){if(message.message==0x8001)ReplaceHook();else if(message.message==0x8002)handle(0x1B,false,true);}
+        while(!disposed&&Native.GetMessage(out message,IntPtr.Zero,0,0)>0){if(message.message==0x8001)ReplaceHook();else if(message.message==0x8002)handle(0x1B,false,true,true);}
       }finally{available.Reset();if(hook!=IntPtr.Zero)Native.UnhookWindowsHookEx(hook);hook=IntPtr.Zero;}
     }
     IntPtr OnKey(int code,IntPtr message,IntPtr data){
       if(code>=0){int kind=message.ToInt32();if(kind==0x100||kind==0x104||kind==0x101||kind==0x105){
         var key=(Native.Key)Marshal.PtrToStructure(data,typeof(Native.Key));
-        if(handle((int)key.vk,OwnInput(key.flags,key.extra),kind==0x100||kind==0x104))return new IntPtr(1);
+        if(handle((int)key.vk,OwnInput(key.flags,key.extra),kind==0x100||kind==0x104,(key.flags&0x10u)==0))return new IntPtr(1);
       }}
       return Native.CallNextHookEx(hook,code,message,data);
     }
@@ -373,6 +378,11 @@ namespace WandTakeover {
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
     volatile bool armed, paused, shuttingDown;
     bool previewOnly;
+    volatile bool humanAutoYield, humanPaused;
+    volatile int humanMoveThresholdPx=12;
+    PointerWatch humanMouse;
+    Native.Point humanOrigin;
+    bool haveHumanOrigin;
     readonly HashSet<int> physicalDown = new HashSet<int>(), swallowed = new HashSet<int>();
     string stopShortcut = "";
     int stopKey, stopModifiers;
@@ -510,6 +520,7 @@ namespace WandTakeover {
           bool alreadyArmed=armed;
           armed=true;previewOnly=action=="preview"&&!alreadyArmed;
           hideAt=previewOnly?DateTime.UtcNow.AddMilliseconds(1800):DateTime.MaxValue;
+          if(action=="begin")ConfigureHumanInput(command,true);
           bool displaysRebuilt=RefreshDisplays(true);
           if (!indicator) HideFrames();
           else if (rebuild&&!displaysRebuilt) { HideFrames(); ShowFrames(); }
@@ -591,6 +602,7 @@ namespace WandTakeover {
           new Thread(()=>{Thread.Sleep(80);keyboard.TestStop();}){IsBackground=true}.Start();
           Thread.Sleep(Get(command,"milliseconds",500));
         } else if (action == "configure") {
+          ConfigureHumanInput(command,armed&&!paused&&!previewOnly&&hideAt==DateTime.MaxValue);
           string prevShortcut = stopShortcut, prevTheme = overlayTheme;
           ConfigureShortcut(Get(command, "stopShortcut", ""));
           ConfigureVisibility(Get(command,"remoteIndicatorVisible",remoteVisible));
@@ -602,18 +614,20 @@ namespace WandTakeover {
           UpdatePointer(255);
           if ((prevShortcut != stopShortcut || prevTheme != overlayTheme) && armed && !paused && indicator && frames.Count > 0) { HideFrames(); ShowFrames(); }
         } else if (action == "end") {
+          EndHumanInput();
           hideAt = DateTime.UtcNow.AddMilliseconds(idleMs);
         } else if (action == "stop") {
           Stop("user");
         } else if (action == "resume") {
-          paused = false; armed = false; cancel.Reset(); HideFrames(); HidePointer(); hideAt = DateTime.MaxValue;
+          EndHumanInput();
+          humanPaused = false; paused = false; armed = false; cancel.Reset(); HideFrames(); HidePointer(); hideAt = DateTime.MaxValue;
         } else if (action == "close") {
           cancel.Set(); ExitThread();
         } else if (action == "test_key" && testMode) {
           bool injected=Get(command,"injected",false);
           uint flags=(uint)Get<long>(command,"flags",injected?0x10L:0L);
           ulong extra=(ulong)Get<long>(command,"extra",injected?(long)(ulong)KeyboardWatch.InputMarker:0L);
-          consumed = HandleKey(Get(command, "vk", 0), KeyboardWatch.OwnInput(flags,new UIntPtr(extra)), Get(command, "down", true));
+          consumed = HandleKey(Get(command, "vk", 0), KeyboardWatch.OwnInput(flags,new UIntPtr(extra)), Get(command, "down", true), (flags&0x10u)==0);
         } else if (action == "test_ime" && testMode) {
           object native; testIme = command.TryGetValue("native", out native) && native != null ? (bool?)Convert.ToBoolean(native) : null;
         } else if (action == "test_render" && testMode) {
@@ -694,26 +708,58 @@ namespace WandTakeover {
       }
       lock(keyState){stopShortcut = shortcut; stopKey = nextKey; stopModifiers = nextModifiers;}
     }
-    bool HandleKey(int vk, bool ownInput, bool down) { lock(keyState) {
+    void EndHumanInput() {
+      humanAutoYield=false;
+      if(humanMouse!=null){humanMouse.Dispose();humanMouse=null;}
+    }
+    void ConfigureHumanInput(Dictionary<string,object> command,bool active) {
+      if(!active||!Get(command,"humanInputAutoYield",false)){EndHumanInput();return;}
+      humanMoveThresholdPx=Math.Max(4,Math.Min(80,Get(command,"humanInputMoveThresholdPx",12)));
+      if(humanMouse!=null)return;
+      haveHumanOrigin=Native.GetCursorPos(out humanOrigin);
+      humanMouse=new PointerWatch(ObserveHumanMouse);
+      if(!humanMouse.Active){EndHumanInput();throw new InvalidOperationException("Human input listener unavailable");}
+      humanAutoYield=true;
+    }
+    void ObserveHumanMouse(int kind,IntPtr data) {
+      if(!humanAutoYield||!armed||paused)return;
+      if(kind==0x200){
+        var point=new Native.Point(Marshal.ReadInt32(data),Marshal.ReadInt32(data,4));
+        // Rebase on injected motion so the next small physical move is not a jump.
+        if((Marshal.ReadInt32(data,12)&3)!=0||!haveHumanOrigin){humanOrigin=point;haveHumanOrigin=true;return;}
+        if(Math.Abs(point.x-humanOrigin.x)+Math.Abs(point.y-humanOrigin.y)<humanMoveThresholdPx)return;
+      }else if((Marshal.ReadInt32(data,12)&3)!=0||
+               (kind!=0x201&&kind!=0x204&&kind!=0x207&&kind!=0x20A&&kind!=0x20E))return;
+      lock(keyState){YieldToHuman();}
+    }
+    void YieldToHuman(){
+      if(humanAutoYield&&armed&&!paused&&!shuttingDown){cancel.Set();Stop("human_input");}
+    }
+    bool HandleKey(int vk, bool ownInput, bool down, bool physical) { lock(keyState) {
       if (ownInput) return false;
       if (!down) { physicalDown.Remove(vk); return swallowed.Remove(vk); }
       physicalDown.Add(vk);
       TrackComposition(vk);
       if (swallowed.Contains(vk)) return true;
       int modifiers = 0; foreach (int key in physicalDown) modifiers |= Modifier(key);
-      if(progressAvailable&&progressKey!=0&&vk==progressKey&&modifiers==progressModifiers&&!(armed&&!paused&&vk==stopKey&&modifiers==stopModifiers)){
+      if(!(physical&&humanAutoYield)&&progressAvailable&&progressKey!=0&&vk==progressKey&&modifiers==progressModifiers&&!(armed&&!paused&&vk==stopKey&&modifiers==stopModifiers)){
         swallowed.Add(vk);if(dispatcher.InvokeRequired)dispatcher.BeginInvoke((Action)(()=>{if(progress!=null)progress.SetLocked(!progress.Locked,true);}));else progress.SetLocked(!progress.Locked,true);return true;
       }
-      if (!armed || paused) return false;
-      if (vk != 0x1B && (stopKey == 0 || vk != stopKey || modifiers != stopModifiers)) return false;
+      // A modifier can trigger yield before the emergency chord is complete.
+      if ((!armed || paused) && !humanPaused) return false;
+      if (vk != 0x1B && (stopKey == 0 || vk != stopKey || modifiers != stopModifiers)) {
+        if(physical)YieldToHuman();
+        return false;
+      }
       swallowed.Add(vk);
       // Signal the worker first, before any rendering or pipe activity.
       cancel.Set(); Stop(vk == 0x1B ? "escape" : "shortcut"); return true;
     }}
     void Stop(string reason, bool broadcast=true) {
+      humanPaused=reason=="human_input";
       cancel.Set();paused=true;armed=false;
-      if(broadcast)stopBus.Publish();
-      Action draw=()=>{hideAt=DateTime.MaxValue;HideFrames();HidePointer();SyncTimer();};
+      if(broadcast&&reason!="human_input")stopBus.Publish();
+      Action draw=()=>{EndHumanInput();hideAt=DateTime.MaxValue;HideFrames();HidePointer();SyncTimer();};
       if(dispatcher.InvokeRequired){
         try{dispatcher.BeginInvoke(draw);}catch(InvalidOperationException){}
         ThreadPool.QueueUserWorkItem(_=>Emit(new {kind="stopped",reason=reason}));
@@ -762,7 +808,7 @@ namespace WandTakeover {
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= DisplaysChanged;
         Microsoft.Win32.SystemEvents.SessionSwitch -= SessionChanged;
         Microsoft.Win32.SystemEvents.UserPreferenceChanged -= PreferencesChanged;
-        stopBus.Dispose();keyboard.Dispose();
+        EndHumanInput();stopBus.Dispose();keyboard.Dispose();
         dispatcher.Dispose(); cancel.Dispose();
       }
       base.Dispose(disposing);

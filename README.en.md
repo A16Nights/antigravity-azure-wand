@@ -42,7 +42,7 @@ Built-in zero-dependency binary parser for Windows <code>.cur</code> / <code>.an
 </tr>
 <tr>
 <td width="50%" valign="top">
-<h4>🧰 26 Windows UIA / OCR / CDP Tools</h4>
+<h4>🧰 27 Windows UIA / OCR / CDP Tools</h4>
 Prefers background browser CDP and native Windows UI Automation, falling back to native OCR and screenshots for custom-rendered canvases. Toggle every tool individually and manage app launch allowlists.
 </td>
 <td width="50%" valign="top">
@@ -58,6 +58,11 @@ Includes 4 Azure glass progress overlay themes and dynamic-width gradient pointe
   <img src="assets/readme/sec-features-en-light.svg" alt="Features Overview" width="100%">
 </picture>
 </h2>
+
+### What's New in v1.7.0
+- **Multi-Step Scripts**: `windows_computer_use_run_script` runs a sandboxed inline script in a single call. Share state across steps with `wand.state`, branch on results, or interrupt execution at any time.
+- **Yield to Physical Input**: Off by default. Enable it under **Visuals & Emergency Stop** (视觉与急停) in the control panel and adjust the cooldown and mouse movement threshold to filter out jitter. During takeover, the AI immediately yields when it detects physical keyboard or mouse input.
+- **Control Panel Autosave**: All interactive controls save automatically. Toggles and selections save immediately (0 ms), while sliders and text fields save after a short debounce delay.
 
 ### 0. Live Sense — Zero-Screenshot Native Data Reader (`azure-wand-sense`)
 - **Browser Live Bridge (Local Edge/Chrome MV3 Extension)**: Pure `127.0.0.1` loopback communication with zero external traffic. Matches open browser tabs in milliseconds to read logged-in page content, selected text, Markdown tables, links, and metadata, with an optional background silent-open-and-close mode for unopened URLs.
@@ -78,7 +83,7 @@ Includes 4 Azure glass progress overlay themes and dynamic-width gradient pointe
 - **External Cursor Pack Importer**: Pure Node.js decoder for `.cur` / `.ico` (PNG & 32/24/8/4/1bpp DIB + AND masks) and RIFF `ACON` `.ani` animations, supporting `install.inf`, frame-sequence folders, `.zip` / `.rar` archives, and drag-and-drop file uploads.
 - **Suite Switching & State Mixing**: Switch full cursor suites from the visual gallery or override any individual state (e.g. `pointer`, `link`, `work`, `unavailiable`) from another installed pack.
 
-### 3. 26 Windows Desktop & Browser Tools (`azure-wand`)
+### 3. 27 Windows Desktop & Browser Tools (`azure-wand`)
 - **Browser-First CDP**: Interacts with web pages in the background with an in-page virtual pointer.
 - **Desktop UIA + OCR**: Complete toolkit (`snapshot`, `find`, `invoke`, `set_value`, `ocr`, `screenshot`, `list_windows`, `batch`, etc.) with 4 scene presets and granular tool checkboxes.
 
@@ -100,7 +105,7 @@ Includes 4 Azure glass progress overlay themes and dynamic-width gradient pointe
 
 ```mermaid
 flowchart LR
-  U["Google Antigravity"] --> M1["MCP: azure-wand<br/>26 UIA / OCR / CDP Tools"]
+  U["Google Antigravity"] --> M1["MCP: azure-wand<br/>27 UIA / OCR / CDP Tools"]
   U --> M2["MCP: azure-wand-independent<br/>independent_input"]
   U --> M3["MCP: azure-wand-nav<br/>Sidebar Navigation"]
   U <--> SC["Sidecar Console<br/>127.0.0.1 Ephemeral Port"]

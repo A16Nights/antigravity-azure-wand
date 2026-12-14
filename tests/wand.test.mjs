@@ -111,9 +111,11 @@ test("MCP launcher boots engine server and advertises Windows computer-use tools
 
     assert.equal(responses[0].id, 1);
     const tools = responses[1].result.tools;
-    assert.ok(Array.isArray(tools) && tools.length >= 20, `expected >=20 tools, got ${tools?.length}`);
+    assert.equal(tools.length, 27);
+    assert.ok(tools.some((t) => t.name === "windows_computer_use_tools"));
     assert.ok(tools.some((t) => t.name.includes("click")));
     assert.ok(tools.some((t) => t.name.includes("screenshot")));
+    assert.ok(tools.some((t) => t.name === "windows_computer_use_run_script"));
   } finally {
     try { child.kill(); } catch {}
     fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -166,7 +168,9 @@ test("Sidecar HTTP server enforces auth token and serves state/config endpoints"
     assert.equal(stateRes.status, 200);
     const stateJson = await stateRes.json();
     assert.equal(stateJson.ok, true);
-    assert.equal(stateJson.meta.toolCounts.all, 26);
+    assert.equal(stateJson.meta.toolCounts.all, 27);
+    assert.equal(stateJson.meta.tools.length, 27);
+    assert.ok(stateJson.meta.tools.some((tool) => tool.name === "run_script"));
 
     const saveRes = await fetch(`${base}/api/config`, {
       method: "POST",

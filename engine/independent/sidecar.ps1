@@ -310,6 +310,30 @@ public static class WandInput
     static POINT savedCursor;
     static bool hasSavedCursor = false;
 
+    public static volatile bool HumanAutoYield = false;
+    public static volatile int HumanCooldownMs = 3000, HumanMoveThresholdPx = 12;
+    public static long LastHumanInputUtcMs;
+    static POINT humanOrigin;
+    static bool haveHumanOrigin;
+    static ManualResetEvent hooksReady = new ManualResetEvent(false);
+    static long UtcMs() { return DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond - 62135596800000L; }
+    public static bool HumanSuppressed() {
+        return HumanAutoYield && UtcMs() - Interlocked.Read(ref LastHumanInputUtcMs) < HumanCooldownMs;
+    }
+    public static void ConfigureHuman(bool enabled, int cooldown, int threshold) {
+        HumanCooldownMs = Math.Max(500, Math.Min(30000, cooldown));
+        HumanMoveThresholdPx = Math.Max(4, Math.Min(80, threshold));
+        if (HumanAutoYield == enabled) return;
+        HumanAutoYield = enabled;
+        if (!enabled) {
+            StopHooks();
+            Interlocked.Exchange(ref LastHumanInputUtcMs, 0);
+            return;
+        }
+        haveHumanOrigin = GetCursorPos(out humanOrigin);
+        StartHooks();
+    }
+
     static IntPtr mouseHook = IntPtr.Zero;
     static IntPtr keyHook = IntPtr.Zero;
     static Thread hookThread = null;
@@ -374,9 +398,18 @@ public static class WandInput
         if (nCode >= 0)
         {
             MSLLHOOKSTRUCT data = (MSLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(MSLLHOOKSTRUCT));
-            if ((data.flags & LLMHF_INJECTED) == 0)
-            {
-                TouchUserInput();
+            int kind = wParam.ToInt32();
+            bool injected = (data.flags & (LLMHF_INJECTED | 0x02)) != 0;
+            if (!injected) TouchUserInput();
+            if (HumanAutoYield) {
+                bool moved = kind == 0x200 && haveHumanOrigin &&
+                    Math.Abs(data.pt.X-humanOrigin.X)+Math.Abs(data.pt.Y-humanOrigin.Y) >= HumanMoveThresholdPx;
+                if (kind == 0x200 && (injected || !haveHumanOrigin || moved)) {
+                    humanOrigin = data.pt;
+                    haveHumanOrigin = true;
+                }
+                if (!injected && (moved || kind == 0x201 || kind == 0x204 || kind == 0x207 || kind == 0x20A || kind == 0x20E))
+                    Interlocked.Exchange(ref LastHumanInputUtcMs, UtcMs());
             }
         }
         return CallNextHookEx(mouseHook, nCode, wParam, lParam);
@@ -390,6 +423,8 @@ public static class WandInput
             if ((data.flags & LLKHF_INJECTED) == 0)
             {
                 TouchUserInput();
+                if (HumanAutoYield && (wParam.ToInt32() == 0x100 || wParam.ToInt32() == 0x104))
+                    Interlocked.Exchange(ref LastHumanInputUtcMs, UtcMs());
             }
         }
         return CallNextHookEx(keyHook, nCode, wParam, lParam);
@@ -438,11 +473,17 @@ public static class WandInput
 
     public static void StartHooks()
     {
-        if (hookThread != null) return;
+        if (!HumanAutoYield || hookThread != null) return;
+        hooksReady.Reset();
         hookThread = new Thread(HookThreadProc);
         hookThread.IsBackground = true;
         hookThread.SetApartmentState(ApartmentState.STA);
         hookThread.Start();
+        if (!hooksReady.WaitOne(3000) || mouseHook == IntPtr.Zero || keyHook == IntPtr.Zero) {
+            HumanAutoYield = false;
+            StopHooks();
+            throw new InvalidOperationException("Human input listener unavailable");
+        }
     }
 
     static void HookThreadProc()
@@ -455,7 +496,9 @@ public static class WandInput
         if (keyHook == IntPtr.Zero) keyHook = SetWindowsHookEx(WH_KEYBOARD_LL, keyProc, IntPtr.Zero, 0);
 
         MSG msg;
-        while (GetMessage(out msg, IntPtr.Zero, 0, 0) > 0)
+        PeekMessage(out msg, IntPtr.Zero, 0, 0, 0);
+        hooksReady.Set();
+        while (HumanAutoYield && GetMessage(out msg, IntPtr.Zero, 0, 0) > 0)
         {
             TranslateMessage(ref msg);
             DispatchMessage(ref msg);
@@ -465,12 +508,16 @@ public static class WandInput
         hookThreadId = 0;
     }
 
+    [DllImport("user32.dll")]
+    static extern bool PeekMessage(out MSG msg, IntPtr hwnd, uint min, uint max, uint remove);
+
     public static void StopHooks()
     {
+        if (HumanAutoYield) return;
         if (hookThreadId != 0)
         {
             PostThreadMessage(hookThreadId, WM_QUIT, IntPtr.Zero, IntPtr.Zero);
-            hookThreadId = 0;
+            if (hookThread != null) hookThread.Join(2000);
         }
         hookThread = null;
     }
@@ -1775,7 +1822,17 @@ function Show-StateAt([string]$state, [int]$x, [int]$y) {
 function Invoke-Request($req) {
   $cmd = [string]$req.cmd
 
+  if ($cmd -in @('click','double_click','right_click','move','drag','scroll','type','type_text','hotkey','key','focus') -and [WandInput]::HumanSuppressed()) {
+    return @{ ok = $false; error = 'HUMAN_INPUT_SUPPRESSED'; message = '检测到真人物理键鼠介入，独立输入已自动抑制让路（冷却结束后自动恢复）' }
+  }
   switch ($cmd) {
+    'set_config' {
+      $enabled = $req.humanInputAutoYield -is [bool] -and $req.humanInputAutoYield
+      $cooldown = if ($null -eq $req.humanInputCooldownMs) { 3000 } else { [int]$req.humanInputCooldownMs }
+      $threshold = if ($null -eq $req.humanInputMoveThresholdPx) { 12 } else { [int]$req.humanInputMoveThresholdPx }
+      [WandInput]::ConfigureHuman($enabled, $cooldown, $threshold)
+      return @{ ok = $true }
+    }
     'ping' { return @{ pong = $true } }
     'status' { return Get-StatusResult }
     'setCursorMode' {
@@ -2226,7 +2283,7 @@ function Invoke-Request($req) {
     }
     'shutdown' {
       [WandOverlay]::Stop()
-      [WandInput]::StopHooks()
+      [WandInput]::ConfigureHuman($false, 3000, 12)
       [WandInput]::StopHotkey()
       return @{ ok = $true }
     }

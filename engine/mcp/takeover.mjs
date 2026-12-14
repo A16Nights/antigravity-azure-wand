@@ -5,10 +5,11 @@ import { mkdir, writeFile, rename, unlink } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_SETTINGS, normalizeSettings } from './settings.mjs';
+import { DEFAULT_SETTINGS, normalizeSettings, repairStaleSettings } from './settings.mjs';
 import { helperStrings, indicatorText, overlayLocale, overlayStrings, systemLocale } from './overlay-strings.mjs';
 import { RpcFramer } from './protocol.mjs';
 
+export const HUMAN_INPUT_PAUSED = 'COMPUTER_USE_PAUSED_BY_HUMAN_INPUT: Auto-paused because physical human mouse/keyboard input was detected. Yield control to the user and do not force desktop input during the cooldown window.';
 export const STOPPED = 'COMPUTER_USE_STOPPED_BY_USER: Stopped by user (Esc or custom shortcut). Do not retry desktop input in this turn; the next user turn resumes automatically with no settings change needed.';
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const MAX_BLOCKED_SERIES = 32;
@@ -151,6 +152,7 @@ export class TakeoverControl {
     // The overlay's language: the Antigravity interface language the host writes into
     // the activity file, unless a caller fixes one; standalone, the system's.
     this.fixedLocale = locale; this.locale = overlayLocale(locale ?? systemLocale());
+    this.humanYieldUntil = 0;
     this.testMode = testMode; this.config = normalizeSettings(config); this.active = 0; this.shown = 0; this.paused = false;
     this.layoutFile=process.env.WCU_LAYOUT_FILE;
     this.layoutWrite=Promise.resolve();
@@ -224,9 +226,14 @@ export class TakeoverControl {
     if (this.configFile) {
       const configKey = statVersionKey(this.configFile);
       if (!configKey || configKey !== this.configStatKey) {
-        this.config = normalizeSettings(await readControl(this.configFile));
+        this.config = normalizeSettings(repairStaleSettings(await readControl(this.configFile)).value);
         this.configStatKey = configKey;
       }
+    }
+    // Only reset the native cancellation event once the temporary pause expires.
+    if (this.humanYieldUntil && !this.isHumanYieldActive() && !this.paused) {
+      if (this.child) await this.command('resume');
+      this.humanYieldUntil = 0;
     }
     if(this.activityFile){
       const activityKey = statVersionKey(this.activityFile);
@@ -264,7 +271,7 @@ export class TakeoverControl {
       if(changed || (indicator && (!this.child || this.armedChild !== this.child))){
         this.seriesKey=key;
         this.seriesHeld=held;this.seriesIndicator=indicator;
-        if(!this.paused&&!this.blockedSeries.has(key)&&!this.helperDisabled){
+        if(!this.humanYieldUntil&&!this.paused&&!this.blockedSeries.has(key)&&!this.helperDisabled){
           try {
             if(indicator)await this.command('begin',this.config);
             else if(this.shown===0&&this.child)await this.command('end');
@@ -273,15 +280,15 @@ export class TakeoverControl {
         this.persist();
       }
     }
-    const presentation=JSON.stringify([this.config.indicatorEnabled,this.config.cursorIndicatorEnabled,this.config.cursorTagText,this.config.progressOverlayTheme,this.config.remoteIndicatorVisible,this.config.indicatorText,this.config.desktopTarget==='fast',this.config.indicatorPosition,this.config.indicatorIdleMs,this.config.stopShortcut,this.locale]);
+    const presentation=JSON.stringify([this.config.indicatorEnabled,this.config.cursorIndicatorEnabled,this.config.cursorTagText,this.config.progressOverlayTheme,this.config.remoteIndicatorVisible,this.config.indicatorText,this.config.desktopTarget==='fast',this.config.indicatorPosition,this.config.indicatorIdleMs,this.config.stopShortcut,this.config.humanInputAutoYield,this.config.humanInputCooldownMs,this.config.humanInputMoveThresholdPx,this.locale]);
     if (this.child && this.sentPresentation!==presentation) {
-      await this.command(((this.seriesHeld&&this.seriesIndicator)||this.shown>0)&&!this.paused&&!this.blockedSeries.has(this.seriesKey)?'begin':'configure', this.config);
+      await this.command(((this.seriesHeld&&this.seriesIndicator)||this.shown>0)&&!this.humanYieldUntil&&!this.paused&&!this.blockedSeries.has(this.seriesKey)?'begin':'configure', this.config);
       this.sentPresentation=presentation;
       this.sentShortcut = this.config.stopShortcut; this.sentCursorIndicator = this.config.cursorIndicatorEnabled;this.sentRemoteVisible=this.config.remoteIndicatorVisible;
     }
     if (this.config.previewToken !== this.previewToken) {
       this.previewToken = this.config.previewToken;
-      if (!this.paused && this.active === 0 && !this.helperDisabled) await this.command('preview', this.config);
+      if (!this.humanYieldUntil && !this.paused && this.active === 0 && !this.helperDisabled) await this.command('preview', this.config);
     }
     if(this.config.progressPreviewToken!==this.progressPreviewToken){
       this.progressPreviewToken=this.config.progressPreviewToken;
@@ -316,6 +323,7 @@ export class TakeoverControl {
       if(!userStopped || (reported && Date.now()-(this.stoppedAt??0)>=30000))await this.resumeOperation();
     }
     if (this.paused&&refuses(this.pauseMessage)) throw new Error(this.pauseMessage);
+    if (!quiet && this.humanYieldUntil) throw new Error(HUMAN_INPUT_PAUSED);
     if (this.closed) throw new Error('COMPUTER_USE_STOPPING');
     this.active++; if (!quiet) this.shown++;
     try { if (!quiet&&!this.helperDisabled&&(!this.child||this.armedChild!==this.child)) {
@@ -323,6 +331,7 @@ export class TakeoverControl {
       catch (error) { this.fail(error); throw new Error(this.paused ? this.pauseMessage : error.message); }
     }
     if (this.paused&&refuses(this.pauseMessage)) throw new Error(this.pauseMessage);
+    if (!quiet && this.humanYieldUntil) throw new Error(HUMAN_INPUT_PAUSED);
     this.persist();
     } catch(error) { this.active=Math.max(0,this.active-1);if(!quiet)this.shown=Math.max(0,this.shown-1);this.persist();throw error; }
   }
@@ -330,8 +339,20 @@ export class TakeoverControl {
     this.active = Math.max(0, this.active - 1); if (!quiet) this.shown = Math.max(0, this.shown - 1); this.persist(this.paused ? 'stopped-by-user' : null);
     if (!quiet && this.shown === 0 && !(this.seriesHeld&&this.seriesIndicator)&&this.child && !this.paused) await this.command('end').catch(error => this.fail(error));
   }
+  isHumanYieldActive() {
+    return this.config.humanInputAutoYield && Date.now() < this.humanYieldUntil;
+  }
+  handleStopEvent(reason) {
+    if (reason !== 'human_input') return this.fail(new Error(STOPPED));
+    if (this.closed || this.paused || !this.config.humanInputAutoYield) return;
+    // A temporary yield must never enter persisted blockedSeries or broadcast Esc.
+    this.armedChild = null;
+    this.humanYieldUntil = Date.now() + this.config.humanInputCooldownMs;
+    this.onStop(new Error(HUMAN_INPUT_PAUSED));
+  }
   fail(error) {
     if (this.closed || this.paused) return;
+    this.humanYieldUntil = 0;
     this.armedChild = null;
     this.paused = true;
     if(error?.message === STOPPED){this.stoppedAt=Date.now();this.stopReported=false;}
@@ -401,14 +422,14 @@ export class TakeoverControl {
           if (message.kind === 'ready') {
             if (message.hookActive !== true) { startupFailure(Error('Takeover stop listener is not ready')); return; }
             ready = true; this.helperFailed=false;this.helperPid = Number.isSafeInteger(message.pid) && message.pid > 0 ? message.pid : 0; clearTimeout(deadline); resolve(); }
-          else if (message.kind === 'stopped') this.fail(new Error(STOPPED));
+          else if (message.kind === 'stopped') this.handleStopEvent(message.reason);
           else if (message.kind === 'progress-layout') {
             if(this.layoutFile){const entry={id:randomUUID(),patch:message.patch,base:message.base};this.layoutWrite=this.layoutWrite.then(()=>atomicJsonAsync(this.layoutFile,entry)).catch(error=>{process.stderr.write('Overlay settings sync failed: '+error.message+'\n');});}
           }
           else {
             const pending = this.waiters.get(message.id); if (!pending || pending.child !== child) return;
             clearTimeout(pending.timer); this.waiters.delete(message.id);
-            if (message.ok && pending.command === 'begin' && !this.paused && !this.closed) this.armedChild = child;
+            if (message.ok && pending.command === 'begin' && !this.humanYieldUntil && !this.paused && !this.closed) this.armedChild = child;
             if (!message.ok && pending.command === 'begin') {
               const error = new Error(message.error || 'Takeover stop listener did not acknowledge arming');
               pending.reject(error);

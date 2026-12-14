@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 import {RpcFramer,validateRpcEnvelope,negotiateProtocolVersion,BACKEND_PROTOCOL_VERSION} from './protocol.mjs';
 import { spawn } from "node:child_process";
+import { createScriptRunner, DEFAULT_TIMEOUT_MS, DEFAULT_MAX_STEPS, DEFAULT_INSPECT_MAX_CHARS, DEFAULT_SESSION_ID } from './script-runner.mjs';
 import { readFile, mkdir, readdir, stat, unlink, writeFile } from "node:fs/promises";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { randomBytes, randomUUID } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { TakeoverControl, STOPPED, IN_WSL, linuxPath, windowsEnv, windowsScript, DEFAULT_POWERSHELL, WORK_DIR } from './takeover.mjs';
+import { TakeoverControl, STOPPED, HUMAN_INPUT_PAUSED, IN_WSL, linuxPath, windowsEnv, windowsScript, DEFAULT_POWERSHELL, WORK_DIR } from './takeover.mjs';
 import { backgroundDesktopArgs, backgroundRequestFile, startBackgroundDesktop } from './background-desktop.mjs';
 import { TOOL_NAMES,LITE_TOOL_NAMES,normalizeEnabledTools,browserRoutingInstructions } from './settings.mjs';
 import { BrowserLane } from './browser.mjs';
@@ -564,11 +565,23 @@ tools.push({ name: 'windows_computer_use_batch', description: 'Run 1–20 alread
     } } }
   } } });
 
+const scriptDescription = 'Run multi-step async JS for desktop and web in a controlled sandbox. Use await wand.* (camelCase), wand.call(action,args), wand.tryCall, persistent wand.state per session, inspect(...), sleep(ms) and return. Each step respects tool settings, allowlists, Esc stop and automatic yield to human mouse/keyboard input.';
+tools.push({ name: 'windows_computer_use_run_script', description: scriptDescription,
+  inputSchema: { type: 'object', additionalProperties: false, required: ['code'], properties: {
+    code: { type: 'string' },
+    timeoutMs: { type: 'integer', minimum: 1000, maximum: 120000, default: DEFAULT_TIMEOUT_MS },
+    maxSteps: { type: 'integer', minimum: 1, maximum: 100, default: DEFAULT_MAX_STEPS },
+    sessionId: { type: 'string', default: DEFAULT_SESSION_ID },
+    reset: { type: 'boolean', default: false },
+    inspectMaxChars: { type: 'integer', minimum: 500, maximum: 40000, default: DEFAULT_INSPECT_MAX_CHARS }
+  } } });
+
 for (const tool of tools) tool.annotations = toolAnnotations(tool.name);
 
 // Keep execution/validation schemas intact; only the model-facing prose is
 // shortened. The discovery tool returns the original definition on demand.
 const conciseDescriptions = {
+  run_script: scriptDescription,
   batch: 'Run up to 20 actions on one target; stops on error, navigation, dialog, or new window, then observes once.',
   launch_app: 'Launch an executable, shortcut (.lnk), or installed app (persists after exit); Low disruption opens executables on a hidden desktop. Args and shortcuts need approval.',
   health: 'Check Windows backend and browser lane status.',
@@ -817,7 +830,7 @@ const interruptibleActions = INTERRUPTIBLE_ACTIONS;
 const takeover = new TakeoverControl({ powershell, config: process.env.WCU_SETTINGS_JSON ? JSON.parse(process.env.WCU_SETTINGS_JSON) : {}, onStop(error) {
   const stoppedByUser = error.message === STOPPED;
   for (const request of pendingToolCalls.values()) {
-    if (!stoppedByUser && !request.requiresInput) continue;
+    if (!stoppedByUser && !request.requiresInput && !request.scriptActive) continue;
     request.takeoverError = error.message; request.stoppedByUser = stoppedByUser; cancelBackendRequest(request);
   }
 } });
@@ -889,7 +902,7 @@ function cancelBackendRequest(request) {
   const entry = [...backendWaiters.entries()].find(([, w]) => w.request === request);
   if (!proc || !entry) return;
   const [id, w] = entry;
-  if(w.sent && !interruptibleActions.has(w.action) && !takeover.paused)takeover.fail(new Error('COMPUTER_USE_CANCELLED'));
+  if(w.sent && !interruptibleActions.has(w.action) && !takeover.paused && request.takeoverError !== HUMAN_INPUT_PAUSED)takeover.fail(new Error('COMPUTER_USE_CANCELLED'));
   const error = new Error("COMPUTER_USE_CANCELLED");
   if (!w.sent) {
     backendWaiters.delete(id); clearTimeout(w.timer); w.reject(error);
@@ -1216,7 +1229,11 @@ async function runBackendOnce(action, args, timeoutMs, request, quiet, desk = 'c
   // indicator can let a later observation reach the backend before its input.
   const prepared = takeoverSetup.then(async () => {
     if (request?.cancelled) throw new Error(request.stoppedByUser ? STOPPED : 'COMPUTER_USE_CANCELLED');
-    if (!quiet && lowDisruption && BORROW_ACTIONS.has(action)) waitedForUser = await waitForSafeMoment(request, args);
+    if (!quiet && lowDisruption && BORROW_ACTIONS.has(action)) {
+      if (takeover.isHumanYieldActive()) await takeover.sync();
+      if (takeover.isHumanYieldActive()) throw new Error(HUMAN_INPUT_PAUSED);
+      waitedForUser = await waitForSafeMoment(request, args);
+    }
     if (changesDesktop) { await takeover.begin({ quiet }); acquired = true; }
     if(takeover.child && (['screenshot','ocr'].includes(action) || (action==='snapshot' && args.includeScreenshot!==false) || (action==='wait_for' && args.condition==='text'))) {
       try { await takeover.command('capture_begin');capturing=true; }
@@ -1303,6 +1320,39 @@ function validateTargetArgs(args) {
   return args;
 }
 
+const scriptRunner = createScriptRunner({
+  callAction(action, args, request) {
+    request.scriptStep = callTool(prefix + action, args, request);
+    return request.scriptStep;
+  },
+  isAborted: request => request.takeoverError || (userStopped() ? STOPPED :
+    takeover.isHumanYieldActive() ? HUMAN_INPUT_PAUSED : request.cancelled ? 'COMPUTER_USE_CANCELLED' : null)
+});
+
+async function runScript(args, request) {
+  if (batchOwner || pendingToolCalls.size > 1) throw Error('COMPUTER_USE_BUSY: wait for active calls before starting a script.');
+  batchOwner = request;
+  request.scriptActive = true;
+  let lease = false;
+  try {
+    // Keep the listener armed across decisions and sleeps, not only during input.
+    try { await takeover.begin(); lease = true; }
+    catch (error) { request.takeoverError = error.message; }
+    request.deadlineMs = Date.now() + args.timeoutMs;
+    const result = await scriptRunner.run(args, request);
+    if (result.isError) {
+      request.scriptResult = true;
+      if (!request.cancelled) cancelBackendRequest(request);
+      // A dispatched input may still need to release a held key/button.
+      await request.scriptStep?.catch(() => {});
+    }
+    return result;
+  } finally {
+    try { if (lease) await takeover.end(); }
+    finally { batchOwner = null; request.scriptActive = false; }
+  }
+}
+
 async function callTool(name, args, request) {
   if (typeof name !== 'string') throw new Error('INVALID_ARGUMENTS: tool name must be a string');
   if (batchOwner && batchOwner !== request) throw new Error('COMPUTER_USE_BUSY: A batch is in progress; wait for its result.');
@@ -1323,6 +1373,7 @@ async function callTool(name, args, request) {
   if (!batchPrevalidated.has(args)) args = validateArguments(definition.inputSchema, args);
   args = validateTargetArgs(args);
   if (name === 'windows_computer_use_batch') return runBatch(args, request);
+  if (name === 'windows_computer_use_run_script') return runScript(args, request);
   const actionName = name.replace("windows_computer_use_", "");
   const browser = isBrowserCall(args);
   validateActionArguments(actionName, args);
@@ -1743,7 +1794,7 @@ async function handleRequest(message) {
     pendingToolCalls.set(id, request);
     try {
       const result = await callTool(params?.name, params?.arguments === undefined ? {} : params.arguments, request);
-      if (request.cancelled && !request.batchResult) return { jsonrpc: "2.0", id, result: { isError: true, content: [{ type: "text", text: request.takeoverError || "COMPUTER_USE_CANCELLED_AFTER_CURRENT_ACTION" }] } };
+      if (request.cancelled && !request.batchResult && !request.scriptResult) return { jsonrpc: "2.0", id, result: { isError: true, content: [{ type: "text", text: request.takeoverError || "COMPUTER_USE_CANCELLED_AFTER_CURRENT_ACTION" }] } };
       return { jsonrpc: "2.0", id, result };
     } catch (error) {
       return {
