@@ -19,6 +19,8 @@ export const SETTINGS_SCHEMA = Object.freeze(Object.fromEntries(Object.entries({
   browserApp: choice(BROWSER_APPS, 'default', '使用的浏览器 / Browser'),
   browserSignIn: toggle(false, '记住登录 / Keep sign-ins'),
   browserAttachUser: toggle(false, '连接我自己的浏览器 / Attach to my own browser'),
+  actionDiffDefault: toggle(false, '默认返回动作变化回执 / Verify action changes by default'),
+  browserDomControlEnabled: toggle(false, '浏览器 DOM 控制 / Browser DOM control'),
   progressOverlayEnabled: toggle(true, '思考与操作浮窗 / Progress overlay'),
   progressOverlayMode: choice(['source','summary'], 'source', '浮窗内容：原文或 AI 总结 / Overlay content: source or AI summary'),
   progressOverlayTheme: choice(['azure','abyss','frost','lavender'], 'azure', '浮窗与光晕卡片风格 / Overlay card theme'),

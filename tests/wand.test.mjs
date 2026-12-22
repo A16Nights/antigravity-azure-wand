@@ -111,7 +111,7 @@ test("MCP launcher boots engine server and advertises Windows computer-use tools
 
     assert.equal(responses[0].id, 1);
     const tools = responses[1].result.tools;
-    assert.equal(tools.length, 27);
+    assert.equal(tools.length, 30);
     assert.ok(tools.some((t) => t.name === "windows_computer_use_tools"));
     assert.ok(tools.some((t) => t.name.includes("click")));
     assert.ok(tools.some((t) => t.name.includes("screenshot")));
@@ -168,8 +168,8 @@ test("Sidecar HTTP server enforces auth token and serves state/config endpoints"
     assert.equal(stateRes.status, 200);
     const stateJson = await stateRes.json();
     assert.equal(stateJson.ok, true);
-    assert.equal(stateJson.meta.toolCounts.all, 27);
-    assert.equal(stateJson.meta.tools.length, 27);
+    assert.equal(stateJson.meta.toolCounts.all, 30);
+    assert.equal(stateJson.meta.tools.length, 30);
     assert.ok(stateJson.meta.tools.some((tool) => tool.name === "run_script"));
 
     const saveRes = await fetch(`${base}/api/config`, {

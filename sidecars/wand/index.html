@@ -492,7 +492,7 @@
     <button type="button" class="tab tab-btn" data-tab="independent" onclick="switchTab('independent')">🪄 独立输入 · AI 光标</button>
     <button type="button" class="tab tab-btn" data-tab="visual" onclick="switchTab('visual')">🎨 浮窗与标签定制</button>
     <button type="button" class="tab tab-btn" data-tab="channel" onclick="switchTab('channel')">🌐 桌面与浏览器</button>
-    <button type="button" class="tab tab-btn" data-tab="tools" onclick="switchTab('tools')">🧰 27 项工具箱</button>
+    <button type="button" class="tab tab-btn" data-tab="tools" onclick="switchTab('tools')">🧰 30 项工具箱</button>
     <button type="button" class="tab tab-btn" data-tab="security" onclick="switchTab('security')">🛡️ 安全与白名单</button>
   </nav>
 
@@ -859,6 +859,7 @@
 
     <!-- TAB 3: 桌面与浏览器 -->
     <section id="tab-channel" class="view stack hidden">
+      <div id="pointer-lane-card"></div>
       <div class="card stack">
         <div class="card-title">🖥️ 桌面并行协作策略</div>
         <div class="form-row">
@@ -1058,6 +1059,7 @@
   };
 </script>
 <script src="/sense-tab.js"></script>
+<script src="/pointer-lane.js"></script>
   <script>
     const TOKEN = new URLSearchParams(location.search).get("token") || "";
     var state = null;
@@ -1093,6 +1095,7 @@
     function switchTab(id) {
       document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === id));
       document.querySelectorAll(".view").forEach((v) => v.classList.toggle("hidden", v.id !== "tab-" + id));
+      if (id === "channel") window.renderPointerLane?.(true);
       if (id === "sense" && typeof window.renderLiveSenseTab === "function") {
         window.renderLiveSenseTab();
       }
@@ -1160,6 +1163,7 @@
     }
 
     function fillFormFromDraft() {
+      window.renderPointerLane?.();
       const c = draft;
       document.getElementById("ver-badge").textContent = "v" + (state.version || "1.1.0");
       const modeText = c.desktopTarget === "fast" ? "极速前台" : c.desktopTarget === "hyperv" ? "Hyper-V 隔离" : "静默低打扰";
@@ -1787,8 +1791,10 @@
       const fromAuto = Boolean(opts && opts.fromAuto);
       try {
         readDraftFromForm();
-        const payload = structuredClone(draft);
+        // Independent controls send partial patches; don't overwrite concurrent edits.
+        const { pointerLane, actionDiffDefault, liveSense, ...payload } = draft;
         const res = await api("/api/config", { method: "POST", body: JSON.stringify(payload) });
+        Object.assign(res.config, { pointerLane: draft.pointerLane, actionDiffDefault: draft.actionDiffDefault, liveSense: draft.liveSense });
         state.config = res.config;
         setSaveBarError("");
         const stale = fromAuto && typeof opts.expectSeq === "number" && opts.expectSeq !== autoSaveSeq;

@@ -16,6 +16,8 @@ import { isBrowserCall,isQuietCall,NEW_TAB,USER_CONNECT,ELEMENT_ID,BACKGROUND_FI
 import { assertOperation, collectApprovalRequirements, consumeGrant } from './policy.mjs';
 import { budgetOcr, budgetTree, bytesOf, observationFileResult, spill, summarizeTree, TreeDeltas } from './observation-budget.mjs';
 import { buildSomIndex } from './som.mjs';
+import { captureWindowDiff } from '../../lib/action-diff.mjs';
+import { setTimeout as pause } from 'node:timers/promises';
 const usedApprovalGrants = new Map();
 const SESSION_INPUT_MARKER = '0x' + (((randomBytes(4).readUInt32BE(0) & 0x7fffffff) || 0x44534857) >>> 0).toString(16);
 process.env.WCU_INPUT_MARKER ||= SESSION_INPUT_MARKER;
@@ -576,11 +578,38 @@ tools.push({ name: 'windows_computer_use_run_script', description: scriptDescrip
     inspectMaxChars: { type: 'integer', minimum: 500, maximum: 40000, default: DEFAULT_INSPECT_MAX_CHARS }
   } } });
 
+const diffActions = new Set(['click', 'double_click', 'invoke', 'batch']);
+const verifyChange = { type: 'boolean', description: 'Compare screenshots before and after the action; defaults to actionDiffDefault.' };
+for (const tool of tools) {
+  if (diffActions.has(tool.name.slice('windows_computer_use_'.length))) tool.inputSchema.properties.verifyChange = verifyChange;
+}
+const microDescriptions = {
+  click_text: 'Click visible Windows text via UIA, then OCR. Returns screen point and optional change receipt.',
+  scroll_until: 'Search visible Windows text via UIA/OCR before and after each scroll; optionally click the first match.',
+  point_click: 'Locate a target in a window screenshot using the configured pointer lane; optionally fall back to text or preview without clicking.'
+};
+const clickType = { type: 'string', enum: ['single', 'double', 'right'], default: 'single' };
+const textInput = { type: 'string', minLength: 1, pattern: '\\S' };
+function microTool(action, required, properties) {
+  tools.push({ name: 'windows_computer_use_' + action, description: microDescriptions[action],
+    inputSchema: { type: 'object', additionalProperties: false, required: [required], properties: {
+      hwnd: windowTargetProperties.nativeWindowHandle, verifyChange: { type: 'boolean', default: action !== 'scroll_until' }, ...properties
+    } } });
+}
+microTool('click_text', 'text', { text: textInput, clickType,
+  matchMode: { type: 'string', enum: ['contains', 'exact'], default: 'contains' }, useOcrFallback: { type: 'boolean', default: true } });
+microTool('scroll_until', 'text', { text: textInput,
+  direction: { type: 'string', enum: ['down', 'up'], default: 'down' }, amount: { type: 'integer', minimum: 1, maximum: 100, default: 5 },
+  maxScrolls: { type: 'integer', minimum: 0, maximum: 15, default: 6 }, delayMs: { type: 'integer', minimum: 0, maximum: 5000, default: 250 },
+  clickWhenFound: { type: 'boolean', default: false } });
+microTool('point_click', 'instruction', { instruction: textInput, clickType, fallbackText: textInput, dryRun: { type: 'boolean', default: false } });
+
 for (const tool of tools) tool.annotations = toolAnnotations(tool.name);
 
 // Keep execution/validation schemas intact; only the model-facing prose is
 // shortened. The discovery tool returns the original definition on demand.
 const conciseDescriptions = {
+  ...microDescriptions,
   run_script: scriptDescription,
   batch: 'Run up to 20 actions on one target; stops on error, navigation, dialog, or new window, then observes once.',
   launch_app: 'Launch an executable, shortcut (.lnk), or installed app (persists after exit); Low disruption opens executables on a hidden desktop. Args and shortcuts need approval.',
@@ -1353,6 +1382,118 @@ async function runScript(args, request) {
   }
 }
 
+function requireEnabled(action) {
+  if (!allowedTools.has(prefix + action)) throw Error(`TOOL_DISABLED_IN_SETTINGS: ${action}`);
+}
+
+async function windowShot(target, request, maxWidth) {
+  requireEnabled('screenshot');
+  const result = await runBackend('screenshot', { ...target, activate: false, maxWidth, _wcuImageData: true }, 15000, request);
+  if (result.degraded || !result.screenshot?.base64 || result.screenshot.minimized) throw Error('Window screenshot unavailable');
+  return result;
+}
+
+function withReceipt(args, request, execute) {
+  const browserTab = args.browserTab ?? ELEMENT_ID.exec(args.elementId ?? '')?.[1];
+  const target = Object.fromEntries(nativeTargetKeys.filter(k => args[k] != null).map(k => [k, args[k]]));
+  return captureWindowDiff(async () => {
+    requireEnabled('screenshot');
+    let shot;
+    if (browserTab) {
+      assertOperation(prefix + 'screenshot', { browserTab }, { grants: request?.approvalGrants });
+      shot = await browserLane.run('screenshot', { browserTab, maxWidth: 640 }, request);
+    } else {
+      shot = await windowShot(target, request, 640);
+      if (shot.windowObservation?.hwnd) target.nativeWindowHandle = shot.windowObservation.hwnd;
+    }
+    return Buffer.from(shot.screenshot.base64, 'base64');
+  }, execute, { delayMs: 100 });
+}
+
+function center(box) {
+  if (!(box?.width > 0 && box.height > 0 && Number.isFinite(box.x) && Number.isFinite(box.y))) return null;
+  return { x: Math.floor(box.x + box.width / 2), y: Math.floor(box.y + box.height / 2) };
+}
+
+async function locateText(target, args, request) {
+  const query = args.text.trim();
+  const normalize = s => String(s ?? '').trim().toLowerCase();
+  const needle = normalize(query);
+  const matches = s => args.matchMode === 'exact' ? normalize(s) === needle : normalize(s).includes(needle);
+  requireEnabled('find');
+  const tree = await runBackend('find', { ...target, query, maxDepth: 8, maxNodes: 1200, maxResults: 50, includeOffscreen: false }, 15000, request);
+  const candidates = (tree.results ?? []).filter(item => !item.isOffscreen && item.isEnabled !== false &&
+    item.controlType !== 'Window' && center(item.boundingBox) && (matches(item.name) || matches(item.value)));
+  const item = candidates.find(c => normalize(c.name) === needle) ?? candidates[0];
+  if (item) return { match: { matchedVia: 'uia', point: center(item.boundingBox), elementId: item.id } };
+  if (args.useOcrFallback === false || request?.cancelled) return {};
+  requireEnabled('ocr');
+  const ocr = await runBackend('ocr', { ...target, query, resolveControl: false, maxWidth: 0, _wcuInternalOcr: true }, 20000, request);
+  const hit = ocr.matched?.find(h => args.matchMode !== 'exact' || matches(h.word.text) || matches(h.line));
+  const match = hit && { matchedVia: 'ocr', point: { x: hit.word.x, y: hit.word.y } };
+  return { match, bounds: ocr.imageBounds };
+}
+
+async function locatePoint(target, args, request) {
+  const { WandStore } = await import('../../lib/wand-store.mjs');
+  const store = new WandStore(process.env.WCU_CONFIG_FILE ? path.dirname(process.env.WCU_CONFIG_FILE) : undefined);
+  // Older WandStore versions drop extension fields during normalization.
+  let config = store.readConfig().pointerLane;
+  if (!config) {
+    try { config = JSON.parse(await readFile(process.env.WCU_CONFIG_FILE || store.configPath, 'utf8')).pointerLane; }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+  }
+  if (!config?.mode || config.mode === 'off') return null;
+  const { locateVisualTarget } = await import('../../lib/pointer-lane.mjs');
+  const { screenshot, windowObservation } = await windowShot(target, request, 0);
+  if (screenshot.occludedPossible || screenshot.windowCaptureFailed) throw Error('Cannot reliably locate a target in an occluded window');
+  const { x, y, width, height } = screenshot.bounds;
+  const hit = await locateVisualTarget({ config, dataDir: store.dataDir, instruction: args.instruction,
+    imageBase64: screenshot.base64, imageWidth: width, imageHeight: height });
+  if (!hit?.found) return null;
+  if (windowObservation?.hwnd) target.nativeWindowHandle = windowObservation.hwnd;
+  if (windowObservation?.token) target.observationToken = windowObservation.token;
+  return { matchedVia: 'visual', backend: hit.backend, point: { x: x + hit.x, y: y + hit.y } };
+}
+
+async function microAction(action, args, request) {
+  const target = args.hwnd ? { nativeWindowHandle: args.hwnd } : {};
+  const scrolling = action === 'scroll_until';
+  const run = async () => {
+    let match = null, scrollsUsed = 0;
+    if (action === 'point_click') {
+      match = await locatePoint(target, args, request);
+      if (!match && args.fallbackText) args = { ...args, text: args.fallbackText };
+    }
+    while (!match && args.text) {
+      const result = await locateText(target, args, request);
+      match = result.match;
+      if (match || !scrolling || scrollsUsed >= args.maxScrolls) break;
+      const point = center(result?.bounds);
+      if (!point) throw Error('Missing window bounds for scrolling');
+      const deltaY = args.amount * (args.direction === 'up' ? -120 : 120);
+      const scroll = await callTool(prefix + 'scroll', { ...target, ...point, deltaY }, request);
+      if (scroll.isError) throw Error(textData(scroll)?.error ?? 'Scroll failed');
+      scrollsUsed++;
+      await pause(args.delayMs);
+    }
+    const summary = { found: !!match, ...(scrolling ? { scrollsUsed } : {}), matchedVia: null, ...match, clicked: false };
+    if (!match || args.dryRun || (scrolling && !args.clickWhenFound)) return summary;
+    const click = args.clickType === 'double' ? 'double_click' : 'click';
+    const location = match.elementId ? { elementId: match.elementId } : match.point;
+    const response = await callTool(prefix + click, { ...target, ...location, button: args.clickType === 'right' ? 'right' : 'left',
+      verifyChange: !scrolling && args.verifyChange }, request);
+    const data = textData(response);
+    if (response.isError) throw Error(data?.error ?? 'Click failed');
+    return { ...summary, clicked: data?.verification !== 'unconfirmed', verification: data?.verification, changeReceipt: data?.changeReceipt };
+  };
+  if (scrolling && args.verifyChange) {
+    const { actionResult, changeReceipt } = await withReceipt(target, request, run);
+    return imageResult({ ...actionResult, changeReceipt });
+  }
+  return imageResult(await run());
+}
+
 async function callTool(name, args, request) {
   if (typeof name !== 'string') throw new Error('INVALID_ARGUMENTS: tool name must be a string');
   if (batchOwner && batchOwner !== request) throw new Error('COMPUTER_USE_BUSY: A batch is in progress; wait for its result.');
@@ -1372,6 +1513,20 @@ async function callTool(name, args, request) {
   assertOperation(name, args, { env: process.env, grants: request?.approvalGrants });
   if (!batchPrevalidated.has(args)) args = validateArguments(definition.inputSchema, args);
   args = validateTargetArgs(args);
+  const action = name.slice(prefix.length);
+  if (Object.hasOwn(microDescriptions, action)) return microAction(action, args, request);
+  if (!diffActions.has(action)) return dispatchTool(name, args, request);
+  const { verifyChange, ...plain } = args;
+  const execute = () => dispatchTool(name, plain, request);
+  const defaultOn = takeover.config.actionDiffDefault ?? startupSettings.actionDiffDefault ?? false;
+  if (!(verifyChange ?? (!request?.batchSuppressObservation && defaultOn))) return execute();
+  const { actionResult, changeReceipt } = await withReceipt(plain, request, execute);
+  const data = textData(actionResult);
+  if (data) actionResult.content[0].text = safeJson({ ...data, changeReceipt });
+  return actionResult;
+}
+
+async function dispatchTool(name, args, request) {
   if (name === 'windows_computer_use_batch') return runBatch(args, request);
   if (name === 'windows_computer_use_run_script') return runScript(args, request);
   const actionName = name.replace("windows_computer_use_", "");
@@ -1663,7 +1818,7 @@ async function runBatch(args, request) {
       catch (error) { steps.push({ index: index + 1, action: step.action, ok: false, error: error.message }); stopReason = request.cancelled ? 'cancelled' : 'error'; break; }
       const data = textData(result);
       const summary = { index: index + 1, action: step.action, ok: result.isError !== true, verification: data?.verification ?? 'sent' };
-      for (const key of ['dialog','openedTabs','fileChooser','stillLoading','tabClosed','warning']) if (data?.[key] !== undefined) summary[key] = data[key];
+      for (const key of ['dialog','openedTabs','fileChooser','stillLoading','tabClosed','warning','changeReceipt']) if (data?.[key] !== undefined) summary[key] = data[key];
       if (result.isError) { summary.error = result.content?.[0]?.text; stopReason = 'error'; }
       steps.push(summary);
       if (result.isError) break;

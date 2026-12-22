@@ -42,7 +42,7 @@ Built-in zero-dependency binary parser for Windows <code>.cur</code> / <code>.an
 </tr>
 <tr>
 <td width="50%" valign="top">
-<h4>🧰 27 Windows UIA / OCR / CDP Tools</h4>
+<h4>🧰 30 Windows UIA / OCR / CDP & Fast Micro-Loop Tools</h4>
 Prefers background browser CDP and native Windows UI Automation, falling back to native OCR and screenshots for custom-rendered canvases. Toggle every tool individually and manage app launch allowlists.
 </td>
 <td width="50%" valign="top">
@@ -58,6 +58,11 @@ Includes 4 Azure glass progress overlay themes and dynamic-width gradient pointe
   <img src="assets/readme/sec-features-en-light.svg" alt="Features Overview" width="100%">
 </picture>
 </h2>
+
+### What's New in v1.8.0: Three-Layer Speedup Engine
+- **Layer 1 · Action-with-Diff & High-Frequency Micro-Loops**: `click`, `double_click`, `invoke`, and `batch` now support `verifyChange` (plus global `actionDiffDefault`) to return lightweight before/after frame change receipts (`changeReceipt`); adds `windows_computer_use_click_text`, `windows_computer_use_scroll_until`, and `windows_computer_use_point_click` (bringing the full toolkit to **30 tools**).
+- **Layer 2 · Browser Extension Direct DOM Control (`live_sense_act`)**: Extends the local Live Sense extension bridge with optional `#1..#N` interactive element references and direct DOM actions (`click`, `fill`, `select`, `press`, `scroll`, `wait_selector`) on logged-in tabs without screenshots or moving your mouse, gated by an explicit toggle, domain rules, and strict password/file-input guards.
+- **Layer 3 · Dual-Mode Visual Grounding Channel (Pointer Lane)**: Freely switch between `off`, `local_dexter` (Dexter-1 or local `llama-server` models such as `InfiGUI-G1-3B` with on-demand startup & idle VRAM release), `external_api` (OpenAI-compatible Vision endpoints), and `auto` fallback, with isolated secret storage and full redaction.
 
 ### What's New in v1.7.0
 - **Multi-Step Scripts**: `windows_computer_use_run_script` runs a sandboxed inline script in a single call. Share state across steps with `wand.state`, branch on results, or interrupt execution at any time.
@@ -83,9 +88,9 @@ Includes 4 Azure glass progress overlay themes and dynamic-width gradient pointe
 - **External Cursor Pack Importer**: Pure Node.js decoder for `.cur` / `.ico` (PNG & 32/24/8/4/1bpp DIB + AND masks) and RIFF `ACON` `.ani` animations, supporting `install.inf`, frame-sequence folders, `.zip` / `.rar` archives, and drag-and-drop file uploads.
 - **Suite Switching & State Mixing**: Switch full cursor suites from the visual gallery or override any individual state (e.g. `pointer`, `link`, `work`, `unavailiable`) from another installed pack.
 
-### 3. 27 Windows Desktop & Browser Tools (`azure-wand`)
+### 3. 30 Windows Desktop & Browser Tools (`azure-wand`)
 - **Browser-First CDP**: Interacts with web pages in the background with an in-page virtual pointer.
-- **Desktop UIA + OCR**: Complete toolkit (`snapshot`, `find`, `invoke`, `set_value`, `ocr`, `screenshot`, `list_windows`, `batch`, etc.) with 4 scene presets and granular tool checkboxes.
+- **Desktop UIA + OCR + Pointer Lane**: Complete 30-tool suite (`snapshot`, `find`, `invoke`, `set_value`, `ocr`, `screenshot`, `list_windows`, `batch`, `click_text`, `scroll_until`, `point_click`, etc.) with 4 scene presets and granular tool checkboxes.
 
 ### 4. Azure Glass Overlays & Emergency Stop
 - **4 Glass Themes**: `azure`, `abyss`, `lavender`, and `frost`, with live opacity, dimensions, position, and click-through lock controls.

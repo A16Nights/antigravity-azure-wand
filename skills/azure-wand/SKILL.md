@@ -18,3 +18,9 @@ description: 苍蓝魔杖（Azure Wand）— Windows 桌面与网页低打扰可
    - 真人键鼠介入自动抑制默认关闭。开启后，桌面操控或独立输入返回 `COMPUTER_USE_PAUSED_BY_HUMAN_INPUT` / `HUMAN_INPUT_SUPPRESSED` 时立即让路，停止本轮重试；冷却结束后自动恢复，不重放中断的动作。
 4. **打开控制面板**：
    - 仅在用户需要打开面板调参时输出 `[苍蓝魔杖](sidecar://azure-wand/wand/)`（Antigravity 2.35.1+ 会自动在侧栏弹开）或调用 `open_azure_wand_ui`，可在侧栏配置独立 AI 光标（总开关、陪伴/整洁模式、大小、光标主题包、15 状态实时点击预览）、浮窗 4 套玻璃主题、自定义鼠标标签、27 项工具开关与白名单。
+
+## 三层提速（1.8.0）
+
+1. **动作与回执**：用 `click_text` 按文字点击、`scroll_until` 滚动查找、`point_click` 定位点击，在一次调用内完成微闭环。Action-with-Diff 的 `changeReceipt` 返回画面是否变化及差异估计；截图失败仅记录 `error`，不要因此重复动作。
+2. **浏览器 DOM 直操**：`browserActEnabled` 默认关闭。开启后，用 `live_sense_act` 在允许的页面点击、填表、滚动或等待元素出现。
+3. **Pointer Lane 视觉定位**：默认 `off`。`local_dexter` 配置本地服务地址；`external_api` 配置视觉 API 地址、模型、密钥和坐标尺度。`auto` 优先本地，失败或未命中时将截图和指令发给外部 API，启用前确认可外发。

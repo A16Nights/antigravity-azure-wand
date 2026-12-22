@@ -353,7 +353,37 @@ function extractPageInContext(options = {}) {
     }
   }
 
+  const snapshot = {};
+  if (options.includeInteractive === true) {
+    const limit = Math.min(400, Math.max(10, Math.trunc(options.maxInteractive) || 150));
+    const snapshotId = crypto.getRandomValues(new Uint32Array(4)).join("-");
+    const map = new Map();
+    const interactiveElements = [];
+    const selector = 'a,button,input,textarea,select,[role=button],[role=link],[role=textbox],[role=checkbox],[role=radio],[role=tab],[role=menuitem],[contenteditable="true"]';
+    for (const el of document.querySelectorAll(selector)) {
+      if (el.matches('input[type=password],input[type=hidden],:disabled') || el.closest('[inert],[aria-hidden=true]')) continue;
+      if (el.checkVisibility && !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+      const { x, y, width, height } = el.getBoundingClientRect();
+      const style = window.getComputedStyle(el);
+      if (!width || !height || style.visibility !== 'visible' || style.opacity === '0') continue;
+      const ref = `#${map.size + 1}`;
+      map.set(ref, el);
+      const attr = (key) => cleanText(el.getAttribute(key)).slice(0, 120);
+      const labelOnly = el.matches('input,textarea,select') || el.isContentEditable;
+      interactiveElements.push({
+        ref, tag: el.localName, role: attr('role'),
+        text: cleanText((!labelOnly && el.innerText) || attr('aria-label') || attr('title')).slice(0, 160),
+        name: attr('name') || attr('aria-label'), type: attr('type'), placeholder: attr('placeholder'),
+        rect: { x, y, width, height }
+      });
+      if (map.size >= limit) break;
+    }
+    window.__azureWandSenseRefs = { snapshotId, url: location.href, createdAt: Date.now(), map };
+    Object.assign(snapshot, { snapshotId, interactiveElements });
+  }
+
   return {
+    ...snapshot,
     title: document.title || "",
     url: location.href,
     selection,
@@ -385,7 +415,88 @@ async function waitForTabLoaded(tabId, timeoutMs = 8000) {
   });
 }
 
-async function handleCommand(cmd) {
+// Injected into the same isolated world as extractPageInContext.
+async function actInContext(opts) {
+  const { action, ref, selector, snapshotId, value, key, expectedUrl, deadline } = opts;
+  const fail = (error) => ({ ok: false, error });
+  const snapshot = window.__azureWandSenseRefs;
+  if (snapshotId !== undefined && snapshotId !== snapshot?.snapshotId) return fail('STALE_SNAPSHOT');
+  if (location.href !== expectedUrl || ((ref || snapshotId) && snapshot?.url !== location.href)) return fail('STALE_SNAPSHOT');
+  if (Date.now() >= deadline) return fail('ACTION_TIMEOUT');
+
+  let el;
+  try {
+    if (action === 'wait_selector') {
+      if (!document.querySelector(selector)) {
+        const found = await new Promise((resolve) => {
+          const finish = (ok) => {
+            observer.disconnect();
+            clearTimeout(timer);
+            resolve(ok);
+          };
+          const observer = new MutationObserver(() => {
+            if (document.querySelector(selector)) finish(true);
+          });
+          const timer = setTimeout(() => finish(false), Math.max(0, deadline - Date.now()));
+          observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+        });
+        if (!found) return fail('ACTION_TIMEOUT');
+      }
+    } else if (ref || selector) {
+      el = ref ? snapshot?.map.get(ref) : document.querySelector(selector);
+      if (!el?.isConnected || el.ownerDocument !== document) return fail(ref ? 'STALE_SNAPSHOT' : 'ELEMENT_NOT_FOUND');
+    }
+  } catch {
+    return fail('INVALID_SELECTOR');
+  }
+
+  if (action === 'scroll') {
+    (el || window).scrollBy(opts.deltaX ?? 0, opts.deltaY ?? (opts.deltaX === undefined ? 600 : 0));
+  } else if (action !== 'wait_selector') {
+    if (!el) return fail('ELEMENT_NOT_FOUND');
+    if (action === 'fill' && el.matches('input[type=password],input[type=file]')) return fail('SENSITIVE_ELEMENT');
+    if (el.matches(':disabled')) return fail('ELEMENT_DISABLED');
+    if (action === 'click') {
+      el.click();
+    } else if (action === 'press') {
+      el.focus();
+      for (const type of ['keydown', 'keyup']) {
+        el.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true, cancelable: true, composed: true }));
+      }
+    } else if (action === 'fill' || action === 'select') {
+      let proto;
+      if (action === 'select') {
+        if (!(el instanceof HTMLSelectElement)) return fail('INVALID_ELEMENT');
+        if (!Array.from(el.options).some((o) => o.value === value && !o.matches(':disabled'))) return fail('OPTION_NOT_FOUND');
+        proto = HTMLSelectElement.prototype;
+      } else if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+        if (el.readOnly || el.matches('input:is([type=hidden],[type=checkbox],[type=radio],[type=button],[type=submit],[type=reset],[type=image])')) return fail('INVALID_ELEMENT');
+        proto = el instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
+      } else if (el.isContentEditable) {
+        el.textContent = value;
+      } else return fail('INVALID_ELEMENT');
+      if (proto) Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value);
+      el.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    } else return fail('INVALID_ACTION');
+  }
+  const safe = (text) => action === 'fill' && value ? text.replaceAll(value, '[REDACTED]') : text;
+  return { ok: true, action, ref: ref || null, performed: true, url: safe(location.href),
+    title: safe(document.title), urlChanged: location.href !== expectedUrl };
+}
+
+const tabQueues = new Map();
+function handleCommand(cmd) {
+  if (cmd.type !== 'act_tab' && cmd.type !== 'read_tab') return executeCommand(cmd);
+  const previous = tabQueues.get(cmd.tabId) || Promise.resolve();
+  const current = previous.then(() => executeCommand(cmd)).finally(() => {
+    if (tabQueues.get(cmd.tabId) === current) tabQueues.delete(cmd.tabId);
+  });
+  tabQueues.set(cmd.tabId, current);
+  return current;
+}
+
+async function executeCommand(cmd) {
   const requestId = cmd.requestId;
   const options = cmd.options || {};
   let tempTabId = null;
@@ -401,16 +512,40 @@ async function handleCommand(cmd) {
       await new Promise((r) => setTimeout(r, waitMs));
     }
 
+    const acting = cmd.type === 'act_tab';
+    if (acting) {
+      const tab = await chrome.tabs.get(targetTabId);
+      if (!extCfg.enabled || (options.skipIncognito && tab.incognito) || tab.url !== options.expectedUrl) {
+        throw new Error('STALE_SNAPSHOT');
+      }
+    }
     const injected = await chrome.scripting.executeScript({
       target: { tabId: targetTabId },
-      func: extractPageInContext,
+      func: acting ? actInContext : extractPageInContext,
       args: [options]
     });
     const result = injected?.[0]?.result;
     if (!result || typeof result !== "object") {
       throw new Error("页面脚本未返回有效结果（页面可能正在跳转或为受限内部页）");
     }
-    if (options.flashBadge !== false) flashReadBadge();
+    if (acting && result.ok !== true) {
+      await fetch(`${getBaseUrl()}/bridge/result`, {
+        method: 'POST', headers: buildHeaders(),
+        body: JSON.stringify({ requestId, ok: false, error: result.error || 'ACTION_FAILED' })
+      });
+      return;
+    }
+    // A link may have started a navigation after the injected script returned.
+    if (acting && options.action === 'click') {
+      const tab = await chrome.tabs.get(targetTabId).catch(() => null);
+      const nextUrl = tab?.pendingUrl || tab?.url;
+      if (nextUrl && nextUrl !== options.expectedUrl) {
+        result.urlChanged = true;
+        result.url = nextUrl;
+        result.title = tab.pendingUrl ? '' : tab.title || '';
+      }
+    }
+    if (!acting && options.flashBadge !== false) flashReadBadge();
     await fetch(`${getBaseUrl()}/bridge/result`, {
       method: "POST",
       headers: buildHeaders(),
@@ -420,7 +555,9 @@ async function handleCommand(cmd) {
     await fetch(`${getBaseUrl()}/bridge/result`, {
       method: "POST",
       headers: buildHeaders(),
-      body: JSON.stringify({ requestId, ok: false, error: err?.message || String(err) })
+      body: JSON.stringify({ requestId, ok: false, error: cmd.type === 'act_tab'
+        ? (err?.message === 'STALE_SNAPSHOT' ? 'STALE_SNAPSHOT' : 'ACTION_FAILED')
+        : err?.message || String(err) })
     }).catch(() => {});
   } finally {
     if (tempTabId !== null) {

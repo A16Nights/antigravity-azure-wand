@@ -31,20 +31,28 @@
     }
   }
 
-  async function saveLiveSensePatch(patch, toastMsg = "原生直读设置已生效") {
-    const ls = getLs();
-    if (!ls) return;
-    const nextLs = { ...ls, ...patch };
+  let senseWrites = Promise.resolve();
+  let domainTimer;
+  function saveLiveSensePatch(patch, toastMsg) {
+    senseWrites = senseWrites.then(() => writeLiveSensePatch(patch, toastMsg));
+    return senseWrites;
+  }
+
+  async function writeLiveSensePatch(patch, toastMsg = "原生直读设置已生效") {
+    if (!getLs()) return;
     try {
       const res = await window.api("/api/config", {
         method: "POST",
-        body: JSON.stringify({ liveSense: nextLs })
+        body: JSON.stringify({ liveSense: patch })
       });
       if (res?.config?.liveSense) {
         syncLiveSenseOnly(res.config.liveSense);
       }
       if (res?.senseStatus) senseStatus = res.senseStatus;
-      renderSenseTab();
+      if (document.activeElement?.id === "sense-act-domains" || domainTimer ||
+          ["browserActEnabled", "includeInteractive", "actDomainAllowlist"].some(k => k in patch)) {
+        renderSenseStatusOnly();
+      } else renderSenseTab();
       if (res?.senseBridgeReconfigure && res.senseBridgeReconfigure.ok === false) {
         if (window.showToast) {
           window.showToast(`⚠ 桥接监听失败：${res.senseBridgeReconfigure.error || "端口不可用"}`);
@@ -187,6 +195,14 @@
         <div class="muted" style="font-size:11.5px;">扩展目录（支持 Edge / Chrome / Chromium）：<code id="sense-ext-path">${escHtml(extDir)}</code></div>
       </div>
 
+      <div class="card stack">
+        <div class="card-title">浏览器桥接 · DOM 直操</div>
+        <label class="row"><input type="checkbox" ${ls.browserActEnabled ? "checked" : ""} onchange="window.__senseSet('browserActEnabled', this.checked)">允许浏览器 DOM 直接操作</label>
+        <label class="row"><input type="checkbox" ${ls.includeInteractive ? "checked" : ""} onchange="window.__senseSet('includeInteractive', this.checked)">附带交互元素编号 #N</label>
+        <label class="stack">DOM 直操域名白名单（留空默认放行非黑名单站点）
+          <input type="text" id="sense-act-domains" placeholder="example.com, app.example.com" value="${escHtml((ls.actDomainAllowlist || []).join(', '))}" oninput="window.__senseDomains(this.value)">
+        </label>
+      </div>
       <div class="card stack">
         <div class="card-title">🧪 一键实测直读预览（所见即 Agent 读到的原生数据）</div>
         <div class="row" style="gap:7px;">
@@ -339,6 +355,14 @@
     const ls = getLs();
     if (!ls) return;
     saveLiveSensePatch({ [key]: !ls[key] });
+  };
+
+  window.__senseDomains = value => {
+    clearTimeout(domainTimer);
+    domainTimer = setTimeout(() => {
+      domainTimer = null;
+      saveLiveSensePatch({ actDomainAllowlist: value.split(/[\s,，;；]+/).filter(Boolean) }, "DOM 直操域名白名单已更新");
+    }, 260);
   };
 
   window.__senseSet = (key, value) => {

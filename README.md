@@ -42,7 +42,7 @@
 </tr>
 <tr>
 <td width="50%" valign="top">
-<h4>🧰 27 项 Windows UIA / OCR / CDP 工具</h4>
+<h4>🧰 30 项 Windows UIA / OCR / CDP 与极速微闭环工具</h4>
 优先后台网页 CDP 与 Windows UI Automation 控件交互，自绘界面自动用原生 OCR 与像素截屏兜底；支持在面板中按四大分类精细开关任意工具与配置应用启动白名单。
 </td>
 <td width="50%" valign="top">
@@ -58,6 +58,11 @@
   <img src="assets/readme/sec-features-light.svg" alt="功能全景" width="100%">
 </picture>
 </h2>
+
+### v1.8.0 新增特性：三层极速操控引擎
+- **第一层 · 动作变化回执与高频微闭环**：`click` / `double_click` / `invoke` / `batch` 支持 `verifyChange`（及全局默认开关 `actionDiffDefault`）在操作后自动比对前后帧变化并返回 `changeReceipt`；新增 `windows_computer_use_click_text`、`windows_computer_use_scroll_until`、`windows_computer_use_point_click` 三大高频微闭环原语（工具总数升级至 **30 项**）。
+- **第二层 · 浏览器扩展 DOM 直操（`live_sense_act`）**：复用 Live Sense 本地扩展桥，读取网页时可选生成稳定交互元素编号 `#1..#N`，支持 `click` / `fill` / `select` / `press` / `scroll` / `wait_selector` 直接操作当前登录态网页 DOM（硬拦截密码框与文件框、零截图、不动真实鼠标），由独立开关与域名白名单门控。
+- **第三层 · 双模视觉定位通道（Pointer Lane）**：支持 `关闭 / 本地轻量模型（Dexter-1 或本地 llama-server 跑 InfiGUI-G1-3B 等）/ 外部视觉 API / 自动回退` 四档自由切换，本地服务支持按需自动拉起与空闲自动释放显存，密钥独立存储并全程脱敏。
 
 ### v1.7.0 新增特性
 - **单次脚本多步执行**：`windows_computer_use_run_script` 在沙箱内运行内联脚本，一次调用即可编排多步操作，通过 `wand.state` 跨步复用状态，支持按结果分支和中途打断。
@@ -83,9 +88,9 @@
 - **外部光标一键导入**：纯 Node.js 解码 Windows `.cur` / `.ico`（含 PNG 压缩帧与 32/24/8/4/1bpp DIB + AND Mask）及 RIFF `ACON` `.ani` 动图，支持导入 `install.inf` 整包、逐帧目录、`.zip` / `.rar` 压缩包或零散单文件。
 - **整套切换 + 单状态混搭**：点击画廊卡片即可一键切换整套光标并实时在屏幕上试看；也可以在 15 状态卡片的下拉菜单里，把任意单个状态（如指针、链接、等待、禁止等）指定为另一套光标包的外观。
 
-### 3. 27 项 Windows 桌面 / 网页低打扰工具（`azure-wand`）
+### 3. 30 项 Windows 桌面 / 网页低打扰工具（`azure-wand`）
 - **网页优先（CDP）**：后台连接浏览器读写 DOM 与触发交互，并在页面内展示虚拟蓝箭头，不抢物理指针。
-- **原生桌面（UIA + OCR）**：支持 `snapshot`、`find`、`invoke`、`set_value`、`ocr`、`screenshot`、`list_windows`、`batch` 等 27 项完整工具。
+- **原生桌面（UIA + OCR + 视觉定位）**：支持 `snapshot`、`find`、`invoke`、`set_value`、`ocr`、`screenshot`、`list_windows`、`batch`、`click_text`、`scroll_until`、`point_click` 等 30 项完整工具。
 - **场景预设与精细开关**：侧栏提供「静默低打扰（推荐）/ 极速前台托管 / 只读观测哨兵 / 精简 12 工具」一键切换，并支持逐项勾选与 `launch_app` 路径白名单。
 
 ### 4. 苍蓝玻璃思考浮窗、鼠标标签与安全急停

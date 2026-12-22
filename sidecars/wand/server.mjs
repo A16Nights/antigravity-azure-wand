@@ -32,7 +32,17 @@ const HTML_PATH = path.join(__dirname, "index.html");
 const SENSE_TAB_JS_PATH = path.join(__dirname, "sense-tab.js");
 const PLUGIN_ID = "azure-wand";
 const IS_STANDALONE = process.env.WAND_STANDALONE === "1";
+import { getPointerServiceManager } from "../../lib/pointer-lane-service.mjs";
+import { testPointerLaneConnection } from "../../lib/pointer-lane.mjs";
+import { setPointerApiKey, clearPointerApiKey } from "../../lib/pointer-lane-secrets.mjs";
+
 const store = new WandStore();
+const { dataDir } = store;
+const pointerServiceManager = getPointerServiceManager();
+async function pointerStatus(cfg) {
+  const pointerServiceStatus = await pointerServiceManager.status(cfg.pointerLane);
+  return { pointerServiceStatus, pointerSecretStatus: store.pointerSecretStatus() };
+}
 store.ensureInitialized();
 const senseBridge = new LiveSenseBridge(() => store.readConfig().liveSense);
 senseBridge.reconfigure().catch(() => {});
@@ -181,15 +191,16 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (req.method === "GET" && pathname === "/sense-tab.js") {
-    const js = fs.readFileSync(SENSE_TAB_JS_PATH, "utf8");
+  if (req.method === "GET" && ["/sense-tab.js", "/pointer-lane.js"].includes(pathname)) {
+    const js = fs.readFileSync(pathname === "/sense-tab.js" ? SENSE_TAB_JS_PATH : path.join(__dirname, "pointer-lane.js"), "utf8");
     res.writeHead(200, { "Content-Type": "application/javascript; charset=utf-8", "Cache-Control": "no-store" });
     res.end(js);
     return;
   }
 
   if (pathname.startsWith("/api/")) {
-    if (!checkAuth(req, url)) {
+    const origin = req.headers.origin;
+    if (!checkAuth(req, url) || (origin && origin !== `http://${req.headers.host}`)) {
       sendJson(res, 401, { ok: false, error: "Unauthorized" });
       return;
     }
@@ -246,7 +257,41 @@ const server = http.createServer(async (req, res) => {
       }
 
       if (req.method === "GET" && pathname === "/api/state") {
-        sendJson(res, 200, { ok: true, ...buildState() });
+        const state = buildState();
+        sendJson(res, 200, { ok: true, ...state, ...await pointerStatus(state.config) });
+        return;
+      }
+      if (req.method === "GET" && pathname === "/api/pointer/status") {
+        sendJson(res, 200, { ok: true, ...await pointerStatus(store.readConfig()) });
+        return;
+      }
+      if (req.method === "POST" && pathname.startsWith("/api/pointer/")) {
+        const cfg = store.readConfig();
+        switch (pathname) {
+          case "/api/pointer/start":
+          case "/api/pointer/stop": {
+            const result = pathname.endsWith("/start")
+              ? await pointerServiceManager.start(cfg.pointerLane)
+              : await pointerServiceManager.stop();
+            sendJson(res, 200, { ...result, ...await pointerStatus(store.readConfig()) });
+            break;
+          }
+          case "/api/pointer/test":
+            sendJson(res, 200, await testPointerLaneConnection({ config: cfg.pointerLane, dataDir }));
+            break;
+          case "/api/pointer/key": {
+            const { apiKey } = await readBody(req);
+            setPointerApiKey(dataDir, apiKey);
+            sendJson(res, 200, store.pointerSecretStatus());
+            break;
+          }
+          case "/api/pointer/key/clear":
+            clearPointerApiKey(dataDir);
+            sendJson(res, 200, store.pointerSecretStatus());
+            break;
+          default:
+            sendJson(res, 404, { ok: false, error: "Not found" });
+        }
         return;
       }
       if (req.method === "POST" && pathname === "/api/config") {
@@ -260,6 +305,7 @@ const server = http.createServer(async (req, res) => {
         sendJson(res, 200, {
           ok: true,
           config,
+          ...await pointerStatus(store.readConfig()),
           senseStatus: effectiveStatus,
           senseBridgeReconfigure: finalReconf
         });

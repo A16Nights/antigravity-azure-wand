@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import readline from "node:readline";
 import { WandStore } from "./lib/wand-store.mjs";
-import { fetchBridgeStatus, callBridgeReadPage } from "./lib/live-sense-bridge.mjs";
+import { fetchBridgeStatus, callBridgeReadPage, callBridgeAct } from "./lib/live-sense-bridge.mjs";
 import {
   readDesktopWindowText,
   readExplorerContext,
@@ -62,8 +62,37 @@ const TOOLS = [
           enum: ["smart", "full_text", "structured"],
           description: "可选：提取模式 smart(智能正文) / full_text(全量文本) / structured(结构化 Markdown)，默认遵循面板设置"
         },
-        maxChars: { type: "integer", minimum: 500, maximum: 80000, description: "可选：单页最大返回字符数" }
+        maxChars: { type: "integer", minimum: 500, maximum: 80000, description: "可选：单页最大返回字符数" },
+        includeInteractive: { type: "boolean", default: false, description: "返回 snapshotId 和可交互元素引用" }
       }
+    }
+  },
+  {
+    name: "live_sense_act",
+    description: "在指定标签页执行一次 DOM 操作。建议先用 live_sense_read_page(includeInteractive=true) 获取 ref 并附上 snapshotId。快照失效时重新读取。press 派发合成键盘事件。",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["tabId", "action"],
+      properties: {
+        tabId: { type: "integer", minimum: 0 },
+        snapshotId: { type: "string", minLength: 1 },
+        action: { type: "string", enum: ["click", "fill", "select", "press", "scroll", "wait_selector"] },
+        ref: { type: "string", pattern: "^#[1-9][0-9]*$", description: "元素引用，如 #3" },
+        selector: { type: "string", minLength: 1, description: "CSS 选择器，定位首个匹配元素" },
+        value: { type: "string", description: "填入文本或选项的 value" },
+        key: { type: "string", minLength: 1, description: "KeyboardEvent.key，如 Enter" },
+        deltaX: { type: "number", description: "水平滚动像素" },
+        deltaY: { type: "number", description: "垂直滚动像素" },
+        timeoutMs: { type: "integer", minimum: 1000, maximum: 20000 }
+      },
+      allOf: [
+        { if: { properties: { action: { enum: ["click", "fill", "select", "press"] } } },
+          then: { oneOf: [{ required: ["ref"] }, { required: ["selector"] }] } },
+        { if: { properties: { action: { enum: ["fill", "select"] } } }, then: { required: ["value"] } },
+        { if: { properties: { action: { const: "press" } } }, then: { required: ["key"] } },
+        { if: { properties: { action: { const: "wait_selector" } } }, then: { required: ["selector"] } }
+      ]
     }
   },
   {
@@ -121,8 +150,16 @@ async function handleToolCall(name, args = {}) {
       url: args.url,
       tabId: args.tabId,
       extractMode: args.extractMode,
-      maxChars: args.maxChars
+      maxChars: args.maxChars,
+      includeInteractive: args.includeInteractive
     });
+  }
+
+  if (name === "live_sense_act") {
+    if (!ls.browserBridgeEnabled || ls.browserActEnabled !== true) {
+      return { ok: false, disabled: true, error: "浏览器 DOM 直操未开启" };
+    }
+    return callBridgeAct(ls, args);
   }
 
   if (name === "live_sense_read_app") {
@@ -201,7 +238,10 @@ rl.on("line", async (line) => {
       return;
     }
     if (method === "tools/list") {
-      writeMsg({ jsonrpc: "2.0", id, result: { tools: TOOLS } });
+      // Keep the legacy read-only tool list when the browser channel is offline by configuration.
+      const ls = store.readConfig().liveSense;
+      const tools = ls?.enabled && ls.browserBridgeEnabled ? TOOLS : TOOLS.filter((t) => t.name !== "live_sense_act");
+      writeMsg({ jsonrpc: "2.0", id, result: { tools } });
       return;
     }
     if (method === "tools/call") {
