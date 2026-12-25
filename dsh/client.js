@@ -56,8 +56,9 @@ window.__ModuleLoader__.load({
 
     async function fetchState(ensure = false) {
       const res = await fetch(`${API}${ensure ? "?ensure=1" : ""}`, { cache: "no-store" });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return res.json();
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+      return data || {};
     }
 
     async function postState(patch) {
@@ -66,8 +67,9 @@ window.__ModuleLoader__.load({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(patch),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return res.json();
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+      return data || {};
     }
 
     function WandConsolePage({ getPrefs, subscribePrefs, onToggleSidebar }) {

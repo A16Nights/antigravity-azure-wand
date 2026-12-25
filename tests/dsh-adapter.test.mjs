@@ -158,6 +158,18 @@ test("dsh-adapter: ui-state GET / ensure / POST validation / 405", async () => {
   assert.equal(res.statusCode, 200, "未传 url 参数时也应从 req.url 解析且不报 500");
 
   res = mockRes();
+  const nonUrlThirdArg = { params: {}, next: () => {} };
+  await handleUiStateRequest(
+    runtime,
+    prefs,
+    Object.assign(mockReq({ method: "GET" }), { url: "/api/azure-wand/ui-state?ensure=1" }),
+    res,
+    nonUrlThirdArg
+  );
+  assert.equal(res.statusCode, 200, "DSH 传入非 URL 第三参数时应自动从 req.url 解析且不报 500");
+  assert.equal(ensureCalls, 2);
+
+  res = mockRes();
   await handleUiStateRequest(runtime, prefs, mockReq({ method: "DELETE" }), res, new URL("http://x/api/azure-wand/ui-state"));
   assert.equal(res.statusCode, 405);
 });
@@ -274,15 +286,15 @@ test("dsh-adapter: client.js registers all DSH slots via node:vm without errors"
   if (typeof dispose === "function") dispose();
 });
 
-test("dsh-adapter: versions unified at 1.7.1 and server.mjs has IS_STANDALONE guard", () => {
+test("dsh-adapter: versions unified at 1.8.1 and server.mjs has IS_STANDALONE guard", () => {
   const rootPkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, "package.json"), "utf8"));
   const plugin = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, "plugin.json"), "utf8"));
   const dshPkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, "dsh", "package.json"), "utf8"));
-  assert.equal(rootPkg.version, "1.7.1");
-  assert.equal(plugin.version, "1.7.1");
-  assert.equal(dshPkg.version, "1.7.1");
+  assert.equal(rootPkg.version, "1.8.1");
+  assert.equal(plugin.version, "1.8.1");
+  assert.equal(dshPkg.version, "1.8.1");
   assert.equal(dshPkg.name, "dsh-azure-wand");
-  assert.equal(version, "1.7.1");
+  assert.equal(version, "1.8.1");
   assert.equal(name, "dsh-azure-wand");
   assert.equal(resolveWandDataDir({ dataDir: "/tmp/x" }), path.resolve("/tmp/x"));
 

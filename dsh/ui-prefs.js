@@ -83,16 +83,20 @@ function readBody(req, maxBytes = 64 * 1024) {
   });
 }
 
-export async function handleUiStateRequest(runtime, prefs, req, res, url = new URL(req.url || "/", "http://localhost")) {
+export async function handleUiStateRequest(runtime, prefs, req, res, maybeUrl) {
+  const url = maybeUrl instanceof URL
+    ? maybeUrl
+    : new URL(typeof req?.url === "string" && req.url ? req.url : "/", "http://localhost");
   const method = String(req.method || "GET").toUpperCase();
 
   if (method === "GET") {
-    let started = false;
+    let ensureError = "";
     if (url.searchParams.get("ensure") === "1") {
       try {
         await runtime?.ensureConsole?.();
-        started = true;
-      } catch {}
+      } catch (e) {
+        ensureError = e?.message || String(e);
+      }
     }
     const state = runtime?.getState?.() || {};
     const current = prefs.read();
@@ -103,7 +107,8 @@ export async function handleUiStateRequest(runtime, prefs, req, res, url = new U
       running: Boolean(state.running),
       url: state.url || "",
       port: state.port || 0,
-      dataDir: state.dataDir || ""
+      dataDir: state.dataDir || "",
+      ...(ensureError ? { error: ensureError } : {})
     });
   }
 

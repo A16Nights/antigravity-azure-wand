@@ -3,7 +3,7 @@ import { createWandConsoleLauncher, defaultWandDataDir } from "./ui-launcher.js"
 import { createUiPrefsStore, handleUiStateRequest } from "./ui-prefs.js";
 
 export const name = "dsh-azure-wand";
-export const version = "1.7.1";
+export const version = "1.8.1";
 
 export function resolveWandDataDir(config) {
   const explicit = String(config?.dataDir || "").trim();
@@ -20,7 +20,9 @@ export function createDshWandRuntime(config = {}) {
   });
 
   async function ensureConsole() {
-    return launcher.ensureRunning();
+    const info = await launcher.ensureRunning();
+    if (info?.port) runtime._port = info.port;
+    return info;
   }
 
   const runtime = {
@@ -55,9 +57,9 @@ export function createDshWandRuntime(config = {}) {
 }
 
 export function registerUiStateRoutes(ctx, runtime) {
-  const handler = async (req, res, url) => {
+  const handler = async (req, res) => {
     try {
-      await handleUiStateRequest(runtime, runtime.prefs, req, res, url);
+      await handleUiStateRequest(runtime, runtime.prefs, req, res);
     } catch (err) {
       try {
         res.writeHead(500, { "Content-Type": "application/json; charset=utf-8" });
